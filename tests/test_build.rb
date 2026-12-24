@@ -1,6 +1,7 @@
 require_relative 'support/game'
 require_relative '../tools/build'
 require 'tmpdir'
+require 'minitest/mock'
 
 class BuildTest < Minitest::Test
   # The files the three separate mods installed keep their names, so unzipping the pack over them replaces them:
@@ -18,5 +19,14 @@ class BuildTest < Minitest::Test
 
   def test_notes_need_the_versions_changelog_section
     assert_raises(RuntimeError) { Build.notes('99.0.0') }
+  end
+
+  # The release refuses to run without the key the games check, so it never publishes a package they'd refuse.
+  def test_the_release_needs_the_games_signing_key
+    assert_raises(RuntimeError) { Build.signing_key('') }
+    assert_raises(RuntimeError) { Build.signing_key('not a key') }
+    other = OpenSSL::PKey::RSA.new(2048)
+    assert_raises(RuntimeError) { Build.signing_key(other.public_key.to_pem) }
+    Build.stub(:games_key, other.n.to_i) { assert_equal other.n, Build.signing_key(other.to_pem).n }
   end
 end

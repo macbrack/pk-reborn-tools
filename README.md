@@ -18,13 +18,15 @@ which the others need.
 
 ## Updates
 When a newer version is out the game says so once per start, and the title screen shows **Update Reborn Tools**.
-Choosing it downloads the release from this repository over HTTPS, checks every file, installs it and closes the game.
-**Updating is optional**: ignore it or answer No and everything keeps working.
+Choosing it downloads the release from this repository over HTTPS, checks that this repository's release signed it
+and every file, installs it and closes the game. An update only ever replaces the pack's own files: never the draft
+connector's, another mod's or the game's. **Updating is optional**: ignore it or answer No and everything keeps working.
 
 ## Developing
 - Check: `python3 scripts/scoped_check.py` (`--full` for everything; `python` on Windows). Turn the pre-push hook on
   once per clone: `git config core.hooksPath .githooks`.
-- Tests: `ruby tests/run.rb`. Lint: `ruby tools/lint.rb`. Build: `ruby tools/build.rb` (into `dist/`).
+- Tests: `ruby tests/run.rb`. Lint: `ruby tools/lint.rb`. Build: `ruby tools/build.rb` (into `dist/`; it signs the
+  update, so it needs the release key in `UPDATE_SIGNING_KEY`: the release workflow runs it).
 - Release: a PR that changes what players get adds a fragment in [changes/](changes/README.md). Merging it releases.
 
 Agents and contributors: read [AGENTS.md](AGENTS.md) first.
