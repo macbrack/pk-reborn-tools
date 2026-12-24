@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1 - 2026-12-24
+- Fixed a "stack level too deep" crash on receiving an item when a copy of the old Candy Multiplier file was still in patch/Mods.
+
 ## 1.5.0 - 2026-12-24
 - New "Move" in the party Item menu: send a held item to another Pokémon, swapping if it already holds one.
 
