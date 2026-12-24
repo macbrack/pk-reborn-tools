@@ -5,10 +5,11 @@ require 'minitest/mock'
 
 class BuildTest < Minitest::Test
   # The files the three separate mods installed keep their names, so unzipping the pack over them replaces them:
-  # nothing loads twice. Power Items and Friendship Display are newer than the separate repos and have no old copy to replace.
+  # nothing loads twice. Power Items, Friendship Display and Gun are newer than the separate repos and have no old copy to replace.
   def test_the_pack_keeps_the_separate_mods_file_names
-    assert_equal ['patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png', 'patch/Mods/zzzz_0_reborn_tools.rb',
-                  'patch/Mods/zzzz_candy_multiplier.rb', 'patch/Mods/zzzz_friendship_display.rb',
+    assert_equal ['patch/Graphics/Icons/gun.png', 'patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png',
+                  'patch/Mods/zzzz_0_reborn_tools.rb', 'patch/Mods/zzzz_candy_multiplier.rb',
+                  'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_gun.rb',
                   'patch/Mods/zzzz_incubator_utilities.rb',
                   'patch/Mods/zzzz_pokegear_healer.rb', 'patch/Mods/zzzz_power_items.rb'], Build.files
   end
