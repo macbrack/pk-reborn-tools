@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.0 - 2026-12-24
+- New: choose how many EVs the Power items give per battle. Select a Power Weight, Bracer, Belt, Lens, Band or Anklet in the Bag and pick EV Boost (4 up to 256; 32 is the game's own amount, and each Pokémon still stops at 252 per stat and 510 in total).
+
 ## 1.0.1 - 2026-12-24
 - Grand Hall candies now stop cleanly at the Bag's 999 limit and say so, instead of announcing candies you don't get.
 - In Nuzlocke mode, Heal Party no longer says everyone was fully healed when fainted Pokémon stayed fainted.
