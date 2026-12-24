@@ -1,5 +1,6 @@
 # The updater: what it offers, the package it accepts, what it writes, and its title screen entry and notice.
 require_relative 'support/game'
+require_relative 'support/updater_1_0'
 require_relative '../tools/build'
 require 'tmpdir'
 require 'minitest/mock'
@@ -45,12 +46,16 @@ end
 class UpdateTest < Minitest::Test
   FILE = "patch/Mods/zzzz_candy_multiplier.rb"
   CORE = RebornTools::CORE
+  KEY = OpenSSL::PKey::RSA.new(2048)      # the release workflow's, in these tests
+  OTHER = OpenSSL::PKey::RSA.new(2048)
 
   def setup
     @home = Dir.pwd
     @dir = Dir.mktmpdir
     Dir.chdir(@dir)
     set_version('1.0.0', [])
+    RebornTools.send(:remove_const, :KEY_N)
+    RebornTools.const_set(:KEY_N, KEY.n.to_i)
     RebornTools.latest = nil
     RebornTools.told = false
     $said.clear
@@ -72,10 +77,10 @@ class UpdateTest < Minitest::Test
     RebornTools.const_set(:FILES, files)
   end
 
-  def release(version)
+  def release(version, key = KEY)
     out = File.join(@dir, 'release')
     Build.stage(out, version)
-    Build.package(out, version)
+    Build.package(out, version, key)
   end
 
   def serve(text, &block)
@@ -92,15 +97,61 @@ class UpdateTest < Minitest::Test
     assert_equal File.binread(File.join(ROOT, FILE)), files.to_h[FILE]
   end
 
-  def test_damaged_cut_or_escaping_packages_are_refused
+  def test_damaged_cut_unsigned_or_escaping_packages_are_refused
     good = release('1.2.3')
-    assert_nil RebornTools.unpack(good.sub(/\n\n.{8}/) { |m| "\n\nAAAAAAAA" })
-    assert_nil RebornTools.unpack(good[0, good.length - 200])
+    assert_nil RebornTools.unpack(good.sub(/^data .{8}/) { |m| "data AAAAAAAA" }), 'a file changed'
+    assert_nil RebornTools.unpack(good.sub('version 1.2.3', 'version 9.2.3')), 'the header changed'
+    assert_nil RebornTools.unpack(good[0, good.length - 200]), 'cut short'
+    assert_nil RebornTools.unpack(release('1.2.3', OTHER)), 'signed by another key'
     assert_nil RebornTools.unpack("<html>Not Found</html>")
+    out = File.join(@dir, 'release')
+    assert_nil RebornTools.unpack(Build.legacy_package(out, '1.2.3')), 'the unsigned package of 1.0.x'
     ['../x.rb', 'patch/../x.rb', 'Scripts/x.rb', '/patch/x.rb', 'patch/.x/y'].each do |path|
-      text = "reborn-tools-update v1\nversion 9.0.0\nfile #{path} 1 #{Digest::SHA256.hexdigest('a')}\n\nYQ==\n"
+      head = "reborn-tools-update v2\nversion 9.0.0\nfile #{path} 1 #{Digest::SHA256.hexdigest('a')}\n"
+      text = "#{head}signature #{[KEY.sign(OpenSSL::Digest::SHA256.new, head)].pack('m0')}\ndata YQ==\n"
       assert_nil RebornTools.unpack(text), path
     end
+  end
+
+  def test_no_key_installs_nothing
+    good = release('1.2.3')
+    RebornTools.send(:remove_const, :KEY_N)
+    RebornTools.const_set(:KEY_N, 0)
+    assert_nil RebornTools.unpack(good)
+  end
+
+  # 1.0.x installs read only reborn-tools.update, unsigned, with the updater as released: the release still gives
+  # them one, holding the signed updater, so they reach the signed path in one update.
+  def test_installs_from_before_signing_still_update_to_the_signed_updater
+    out = File.join(@dir, 'release')
+    Build.stage(out, '1.1.0')
+    version, files = Updater10.unpack(Build.legacy_package(out, '1.1.0'))
+    assert_equal '1.1.0', version
+    assert_equal Build.files, files.map(&:first)
+    assert_includes files.to_h[CORE].force_encoding('utf-8'), "MAGIC = 'reborn-tools-update v2'"
+  end
+
+  def test_an_update_never_writes_the_connector_or_a_file_it_did_not_install
+    set_version('1.0.0', [CORE, FILE])
+    FileUtils.mkdir_p('patch/Mods')
+    File.write(FILE, 'old candy')
+    assert_nil RebornTools.foreign([[CORE, 'x'], [FILE, 'y'], ['patch/Mods/zzzz_new_tool.rb', 'z']]),
+               'its own files, and one new to the game folder'
+    File.write('patch/Mods/zzzz_other_mod.rb', 'theirs')
+    assert_equal 'patch/Mods/zzzz_other_mod.rb', RebornTools.foreign([[FILE, 'y'], ['patch/Mods/zzzz_other_mod.rb', 'z']])
+    assert_equal 'patch/Mods/zzzz_draft_connector.rb', RebornTools.foreign([['patch/Mods/zzzz_draft_connector.rb', 'z']]),
+                 'never the connector, even where it is not installed'
+  end
+
+  def test_an_update_that_would_replace_another_mods_file_changes_nothing
+    FileUtils.mkdir_p('patch/Mods')
+    File.write('patch/Mods/zzzz_incubator_utilities.rb', 'another mod of the same name')
+    set_version('1.0.0', [CORE, FILE])
+    RebornTools.latest = '1.1.0'
+    serve(release('1.1.0')) { RebornTools.run }
+    assert_includes $said.last, "patch/Mods/zzzz_incubator_utilities.rb, which Reborn Tools didn't install"
+    assert_equal 'another mod of the same name', File.read('patch/Mods/zzzz_incubator_utilities.rb')
+    refute File.exist?(CORE)
   end
 
   def test_offers_only_newer_versions_and_never_from_a_dev_build
@@ -114,6 +165,8 @@ class UpdateTest < Minitest::Test
   end
 
   def test_look_remembers_the_newer_version_and_survives_being_offline
+    serve(release('2.0.0', OTHER)) { RebornTools.look.join }
+    assert_nil RebornTools.available, 'only a signed release is offered'
     serve(release('2.0.0')) { RebornTools.look.join }
     assert_equal '2.0.0', File.read(RebornTools::CACHE_FILE).strip
     RebornTools.latest = nil
@@ -126,7 +179,7 @@ class UpdateTest < Minitest::Test
   def test_update_overwrites_old_separate_installs_and_leaves_deleted_mods_deleted
     FileUtils.mkdir_p('patch/Mods')
     File.write(FILE, 'old candy')
-    set_version('1.0.0', [CORE, FILE, 'patch/Mods/zzzz_pokegear_healer.rb'])
+    set_version('1.0.0', [CORE, FILE, 'patch/Mods/zzzz_pokegear_healer.rb'])   # installed separately before
     _, files = RebornTools.unpack(release('1.1.0'))
     assert RebornTools.put(RebornTools.wanted(files))
     assert_equal File.binread(File.join(ROOT, FILE)), File.binread(FILE)
