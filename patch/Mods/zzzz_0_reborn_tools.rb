@@ -118,7 +118,7 @@ module RebornTools
   @menu = nil
 
   class << self
-    attr_accessor :latest, :told, :thread, :menu_entry
+    attr_accessor :latest, :told, :thread, :menu_entry, :installed
 
     def version_of(text)
       m = text.to_s.match(/\A(\d+)\.(\d+)\.(\d+)\z/)
@@ -133,6 +133,7 @@ module RebornTools
 
     # The newer version to offer, nil when there's none.
     def available
+      return nil if @installed   # written already: the game restarts on it, so no second offer meanwhile
       version = @latest || cached
       newer?(version) ? version : nil
     end
@@ -263,12 +264,13 @@ module RebornTools
       Dir.mkdir(dir)
     end
 
-    # The title screen's choice: asks, downloads while a message says so, installs and starts the game again.
-    def run
+    # The title screen's choice: asks, downloads while a message says so, installs and starts the game again. From
+    # the title screen's own entry (`offer_connector`), the draft connector's update waiting is offered next, so the
+    # two share one restart; the connector's own entry runs this without it and does the restart itself.
+    def run(offer_connector: false)
       version = available
       return if version.nil?
-      return unless Kernel.pbConfirmMessage(_INTL("Update Reborn Tools to {1}? The game restarts afterwards, on the " \
-                                                  "new version.", version))
+      return unless Kernel.pbConfirmMessage(question(version))
       text = nil
       worker = Thread.new { text = download(SOURCE) }
       wait(worker, _INTL("Downloading Reborn Tools {1}...", version))
@@ -283,28 +285,49 @@ module RebornTools
       unless put(files)
         return say(_INTL("The update couldn't be written to the game folder, so nothing was changed."))
       end
-      if relaunch
-        say(_INTL("Reborn Tools is now {1}. The game restarts now.", found))
-      else
-        say(_INTL("Reborn Tools is now {1}. The game will close: start it again to play.", found))
+      @installed = true
+      connector_update if offer_connector
+      if relaunchable?
+        say(_INTL("Reborn Tools is now {1}. The game will restart by itself.", found))
+        exit if relaunch
       end
+      say(_INTL("Reborn Tools is now {1}. The game will close: start it again to play.", found))
       exit
     rescue StandardError => e
       echoln("Reborn Tools update failed: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
       say(_INTL("The update failed, so nothing was changed."))
     end
 
+    def question(version)
+      return _INTL("Update Reborn Tools to {1}? The game restarts afterwards.", version) if relaunchable?
+      _INTL("Update Reborn Tools to {1}? The game closes afterwards; start it again to play on the new version.", version)
+    end
+
     def say(text)
       Kernel.pbMessage(text)
     end
 
-    # Starts the game's own exe again once this process has closed (a pause lets it let go of the window and the
-    # sound first). true when that was started; false leaves the player to start the game, as before.
+    # The draft connector's own update, when it has one waiting: it asks its own question and, once installed, restarts
+    # the game (SystemExit, with $game_restarting set); declined or failed, the restart is this one's.
+    def connector_update
+      return unless defined?(DraftInstall) && DraftInstall.respond_to?(:available) && DraftInstall.available
+      DraftInstall.run
+    rescue StandardError => e
+      echoln("Reborn Tools: the connector's update failed: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
+    end
+
+    # Whether the game can start itself again: the Windows engine (Wine and Proton included), not JoiPlay.
+    def relaunchable?
+      !$joiplay && RUBY_PLATFORM.match?(/mingw|mswin/) && !game_exe.nil?
+    end
+
+    # Starts another copy of the game, in debug mode when this one is; whether it started. `$game_restarting` tells the
+    # draft connector's updater, which shares the title screen, that this is done, so only one copy starts.
     def relaunch
       exe = game_exe
       return false if exe.nil?
-      Process.detach(Process.spawn(%(ping -n 3 127.0.0.1 >nul & start "" "#{exe}"), chdir: Dir.pwd))
-      true
+      Process.detach(Process.spawn([exe, exe], *($DEBUG ? ['debug'] : [])))
+      $game_restarting = true
     rescue StandardError => e
       echoln("Reborn Tools restart failed: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
       false
@@ -389,7 +412,7 @@ RebornHook.around('PokemonLoadScene', :pbChoose, :update) do |game, commands, *r
   loop do
     index = game.call(menu[1], *rest)
     break choice = (index > menu[2] ? index - 1 : index) unless index == menu[2]
-    RebornTools.run
+    RebornTools.run(offer_connector: true)
   end
   choice
 end

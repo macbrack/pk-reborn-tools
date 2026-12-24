@@ -57,6 +57,7 @@ class UpdateTest < Minitest::Test
     RebornTools.send(:remove_const, :KEY_N)
     RebornTools.const_set(:KEY_N, KEY.n.to_i)
     RebornTools.latest = nil
+    RebornTools.installed = nil
     RebornTools.told = false
     $said.clear
     $confirm = true
@@ -231,36 +232,54 @@ class UpdateTest < Minitest::Test
     refute scene.shown.any? { |c| c.start_with?("Update Reborn Tools") }
   end
 
-  def test_accepting_installs_and_restarts_the_game
+  def install(offer = false, relaunch: true, restartable: true)
+    FileUtils.rm_rf('patch')
+    set_version('1.0.0', [])
     RebornTools.latest = '1.1.0'
-    started = nil
-    RebornTools.stub(:relaunch, -> { started = true }) do
-      serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run } }
+    RebornTools.installed = nil
+    $game_restarting = nil
+    RebornTools.stub(:relaunchable?, restartable) do
+      RebornTools.stub(:relaunch, -> { relaunch && ($game_restarting = true) }) do
+        serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run(offer_connector: offer) } }
+      end
     end
+  end
+
+  def test_accepting_installs_and_restarts_the_game
+    install
     assert_includes File.read(CORE), 'VERSION = "1.1.0"'
-    assert started
-    assert_includes $said.last, 'restarts now'
+    assert $game_restarting
+    assert_includes $said.last, 'restart by itself'
+    assert_includes $said.first, 'restarts afterwards'
   end
 
   def test_when_the_game_cannot_be_restarted_it_closes_and_says_so
-    RebornTools.latest = '1.1.0'
-    RebornTools.stub(:relaunch, false) do
-      serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run } }
-    end
+    install(relaunch: false)
     assert_includes File.read(CORE), 'VERSION = "1.1.0"'
+    assert_includes $said.last, 'start it again'
+    $said.clear
+    install(restartable: false)
+    assert_includes $said.first, 'closes afterwards'
     assert_includes $said.last, 'start it again'
   end
 
-  def test_relaunch_starts_the_exe_and_never_raises
+  def test_relaunch_starts_the_exe_in_the_same_mode_and_never_raises
     spawned = nil
-    spawn = ->(cmd, **opts) { spawned = [cmd, opts]; 4242 }
+    spawn = ->(*args) { spawned = args; 4242 }
     RebornTools.stub(:game_exe, 'C:\\Games\\Game.exe') do
       Process.stub(:spawn, spawn) { Process.stub(:detach, nil) { assert RebornTools.relaunch } }
+      assert_equal [['C:\\Games\\Game.exe', 'C:\\Games\\Game.exe']], spawned
+      assert $game_restarting
+      $game_restarting = nil
+      $DEBUG, was = true, $DEBUG
+      Process.stub(:spawn, spawn) { Process.stub(:detach, nil) { RebornTools.relaunch } }
+      $DEBUG = was
+      assert_equal 'debug', spawned.last
+      Process.stub(:spawn, ->(*) { raise Errno::ENOENT }) { refute RebornTools.relaunch }
     end
-    assert_includes spawned[0], 'start "" "C:\\Games\\Game.exe"'
-    assert_equal Dir.pwd, spawned[1][:chdir]
+    $game_restarting = nil
     RebornTools.stub(:game_exe, nil) { refute RebornTools.relaunch }
-    RebornTools.stub(:game_exe, 'x.exe') { Process.stub(:spawn, ->(*) { raise Errno::ENOENT }) { refute RebornTools.relaunch } }
+    refute $game_restarting
   end
 
   def test_game_exe_is_game_exe_when_windows_cannot_say
@@ -272,6 +291,54 @@ class UpdateTest < Minitest::Test
     assert_nil RebornTools.game_exe
   ensure
     Object.send(:remove_const, :Win32API) if Object.const_defined?(:Win32API)
+  end
+
+  # The draft connector shares the title screen: one restart for both, whichever entry the player chose.
+  def with_connector(available, runs)
+    Object.const_set(:DraftInstall, Module.new)
+    DraftInstall.define_singleton_method(:available) { available }
+    DraftInstall.define_singleton_method(:run) { runs << :connector; raise SystemExit if $connector_restarts }
+    yield
+  ensure
+    Object.send(:remove_const, :DraftInstall)
+    $connector_restarts = nil
+  end
+
+  def test_the_title_entry_offers_the_connectors_update_before_restarting_once
+    runs = []
+    with_connector('1.2.0', runs) do
+      install(true)
+      assert_equal [:connector], runs
+      assert_nil RebornTools.available    # installed: the connector's own flow doesn't offer this update again
+    end
+  end
+
+  def test_a_connector_that_restarts_the_game_ends_it_there
+    runs = []
+    with_connector('1.2.0', runs) do
+      $connector_restarts = true
+      RebornTools.latest = '1.1.0'
+      RebornTools.stub(:relaunch, -> { flunk 'a second copy' }) do
+        serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run(offer_connector: true) } }
+      end
+      assert_equal [:connector], runs
+    end
+  end
+
+  def test_no_connector_offer_without_one_waiting_or_installed_or_from_its_own_entry
+    runs = []
+    with_connector(nil, runs) { install(true) }
+    install(true)          # not installed at all
+    with_connector('1.2.0', runs) { install(false) }   # called by the connector's own entry
+    assert_empty runs
+  end
+
+  def test_a_connector_that_fails_does_not_stop_the_restart
+    with_connector('1.2.0', []) do
+      DraftInstall.define_singleton_method(:run) { raise 'boom' }
+      install(true)
+      assert $game_restarting
+    end
   end
 
   def test_a_failed_download_changes_nothing
