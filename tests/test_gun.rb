@@ -168,6 +168,7 @@ class GunTest < Minitest::Test
   def test_the_item_is_registered_as_a_free_unsellable_battle_item
     data = $cache.items[:GUN]
     assert_equal "Gun", data.flags[:name]
+    assert_equal "Go ahead. Try it.", data.flags[:desc]
     assert data.checkFlag?(:battleitem) && data.checkFlag?(:repeatableUse) && data.checkFlag?(:noUse)
     assert_equal 0, data.flags[:price]
   end

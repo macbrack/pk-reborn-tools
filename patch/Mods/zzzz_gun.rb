@@ -24,7 +24,7 @@ module Gun
 
   DATA = {
     name: "Gun",
-    desc: "Shoots a wild Pokémon for 99% of the HP it has left. A Pokémon that was shot dies if you catch it.",
+    desc: "Go ahead. Try it.",
     price: 0, image: "gun", battleitem: true, noUse: true, repeatableUse: true
   }.freeze
 
