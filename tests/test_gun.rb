@@ -18,6 +18,9 @@ module ItemHandlers
   UseInBattle = Table.new
 end
 
+def pbPocketNames; %w[x Items Medicine Balls TMs Berries Crystals Favorites Key]; end
+def pbGetPocket(item); $cache.items[item].checkFlag?(:battleitem) ? 2 : 1; end
+
 class PokemonBag
   attr_accessor :registeredItems, :favoriteItems, :contents
   def initialize; @pockets = Array.new(9) { [] }; @contents = {}; @registeredItems = []; @favoriteItems = []; end
@@ -26,7 +29,7 @@ class PokemonBag
   def pbStoreItem(item, qty = 1)
     $cache.items[item] ||= ItemData.new(item, {})
     @contents[item] = 0 if @contents[item].nil?
-    @pockets[$cache.items[item].checkFlag?(:battleitem) ? 2 : 1].push(item) if @contents[item] == 0
+    @pockets[pbGetPocket(item)].push(item) if @contents[item] == 0
     @contents[item] = [999, @contents[item] + qty].min
     true
   end
@@ -134,7 +137,8 @@ class GunTest < Minitest::Test
     assert_equal 1, scene.started
     scene.pbStartScene($PokemonBag)
     assert_equal 1, $PokemonBag.pbQuantity(:GUN)
-    assert_equal [:GUN], $PokemonBag.pockets[2]
+    assert_equal [:GUN], $PokemonBag.pockets[8]
+    assert_empty $PokemonBag.pockets[2]
   end
 
   def test_a_shot_takes_99_percent_of_the_hp_left_and_never_faints
@@ -150,7 +154,7 @@ class GunTest < Minitest::Test
   def test_the_gun_comes_back_when_the_bag_used_it_up
     $PokemonBag.pbStoreItem(:GUN)
     $PokemonBag.contents[:GUN] = 0
-    $PokemonBag.pockets[2].delete(:GUN)
+    $PokemonBag.pockets[8].delete(:GUN)
     check
     assert_equal 1, $PokemonBag.pbQuantity(:GUN)
   end
@@ -253,9 +257,10 @@ class GunTest < Minitest::Test
 
   def test_saves_hold_no_gun_and_the_bag_is_exactly_as_it_was_after
     $PokemonBag.pbStoreItem(:POTION)
-    $PokemonBag.pockets[2].unshift(:ANTIDOTE)
+    $PokemonBag.pockets[8].unshift(:CHARM)
+    $PokemonBag.pockets[8].push(:LATER)
     $PokemonBag.pbStoreItem(:GUN)
-    $PokemonBag.pockets[2].insert(1, $PokemonBag.pockets[2].delete(:GUN))
+    $PokemonBag.pockets[8].insert(1, $PokemonBag.pockets[8].delete(:GUN))
     $PokemonBag.registeredItems.push(:POTION, :GUN)
     $PokemonBag.favoriteItems << :GUN
     before = [$PokemonBag.pockets.map(&:dup), $PokemonBag.contents.dup, $PokemonBag.registeredItems.dup, $PokemonBag.favoriteItems.dup]
