@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1 - 2026-12-24
+- The Gun now works only on wandering wild Pokémon (walking, fishing, Rock Smash, Headbutt), not on scripted static encounters.
+- After you shoot a Pokémon, your Pokémon won't choose a move that would hurt it, and won't fall back on Struggle. Poison, burn, Leech Seed, Nightmare, Perish Song, a Ghost's Curse and moves that call another move count too. It can still attack you.
+
 ## 1.4.0 - 2026-12-24
 - New free, never-ending Gun in your Bag's battle items: use it in a wild battle to take 99% of the target's remaining HP (it never knocks out). A Pokémon you shot dies if you catch it, and is not stored. Not usable in Trainer, boss or uncatchable battles, or against two foes at once.
 
