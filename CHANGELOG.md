@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0 - 2026-12-24
+- The summary screen's INFO page now shows each Pokémon's exact friendship (0 to 255). Eggs show nothing.
+
 ## 1.1.1 - 2026-12-24
 - EV Boost for the Power items now has a 96 choice, between 64 and 128.
 
