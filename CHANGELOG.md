@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.2 - 2026-12-24
+- The Gun now sits in the Bag's Key Items tab (it was filed under Medicine). It is still used from the battle Bag.
+
 ## 1.4.1 - 2026-12-24
 - The Gun now works only on wandering wild Pokémon (walking, fishing, Rock Smash, Headbutt), not on scripted static encounters.
 - After you shoot a Pokémon, your Pokémon won't choose a move that would hurt it, and won't fall back on Struggle. Poison, burn, Leech Seed, Nightmare, Perish Song, a Ghost's Curse and moves that call another move count too. It can still attack you.
