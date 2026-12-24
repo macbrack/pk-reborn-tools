@@ -1,12 +1,17 @@
-# Gun: a free, never-ending Bag item that shoots a wild Pokémon down to 1% of the HP it has left.
+# Gun: a free, never-ending Bag item that helps with catching a wandering wild Pokémon by shooting it down to 1% of the
+# HP it has left.
 #
-# The Gun sits in the Bag's battle-item pocket and is used from the battle Bag like a Poké Ball: it takes the
-# player's turn. It refuses in Trainer battles, boss and SOS battles, encounters the game won't let you catch
-# and online battles, and with two foes on the field (a Poké Ball can't aim then either). The shot never knocks a Pokémon out. A Pokémon that was shot dies if you catch it: the game
-# says so and the Pokémon goes neither to the party nor to a box, as if it were released (the Pokédex still counts it).
+# The Gun sits in the Bag's battle-item pocket and is used from the battle Bag like a Poké Ball: it takes the player's
+# turn. It works only on Pokémon met by walking, fishing, Rock Smash, Headbutt and the like. It refuses in Trainer
+# battles, scripted (static) encounters, boss and SOS battles, online battles, and with two foes on the field (a Poké
+# Ball can't aim then either). The shot never knocks a Pokémon out.
 #
-# The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun
-# back in the Bag whenever the Bag opens, and a new game or an old save gets it the same way.
+# A shot Pokémon is not for hurting: the player's own Pokémon take pity and refuse any move that would damage it (see
+# Gun.harms?). The target can still attack. A shot Pokémon that is caught dies: the game says so and the Pokémon goes
+# neither to the party nor to a box, as if it were released (the Pokédex still counts it).
+#
+# The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun back
+# in the Bag whenever the Bag opens, and a new game or an old save gets it the same way.
 
 module Gun
   ITEM = :GUN
@@ -18,7 +23,25 @@ module Gun
     price: 0, image: "gun", battleitem: true, noUse: true, repeatableUse: true
   }.freeze
 
+  # Moves with no damage of their own that still wear the target down, or call a move nobody can vet.
+  PITY_STATUS = %i[TOXIC POISONPOWDER POISONGAS TOXICTHREAD ICKYINJECTION WILLOWISP LEECHSEED NIGHTMARE PERISHSONG].freeze
+  PITY_CALLERS = %i[METRONOME COPYCAT MIRRORMOVE ASSIST NATUREPOWER MEFIRST].freeze
+
+  @random_depth = 0
+
   class << self
+    # Runs a random encounter (the game's own step, fishing and similar entry points) so the Gun knows the battle is one.
+    def random_encounter
+      @random_depth += 1
+      yield
+    ensure
+      @random_depth -= 1
+    end
+
+    def random?
+      @random_depth > 0
+    end
+
     def register
       $cache.items[ITEM] ||= ItemData.new(ITEM, DATA.dup) if $cache && $cache.items
     end
@@ -63,6 +86,8 @@ module Gun
         _INTL("The Gun can't be used against a Trainer's Pokémon.")
       elsif battle.isOnline? || $game_switches[:No_Catching]
         _INTL("The Gun can't be used here.")
+      elsif !random?
+        _INTL("The Gun only works on wandering wild Pokémon.")
       end
     end
 
@@ -72,6 +97,20 @@ module Gun
       elsif damage(target.hp) < 1
         _INTL("{1} is too weak to shoot.", target.pbThis)
       end
+    end
+
+    # Whether this move would hurt a foe: it deals damage, wears the target down, or calls a move that might.
+    def harms?(user, move)
+      move.basedamage > 0 || move.betterCategory(user, move.type) != :status ||
+        PITY_STATUS.include?(move.move) || PITY_CALLERS.include?(move.move) ||
+        (move.move == :CURSE && user.hasType?(:GHOST))
+    end
+
+    # The shot foe the player's Pokémon at `index` won't hurt, or nil.
+    def pitied(battle, index)
+      return nil unless battle.pbOwnedByPlayer?(index)
+      user = battle.battlers[index]
+      [user.pbOpposing1, user.pbOpposing2].find { |foe| !foe.isFainted? && shot?(foe.pokemon) }
     end
 
     # Marked on the Pokémon itself, so it still counts if the Pokémon escapes and is caught in a later battle.
@@ -91,7 +130,8 @@ module Gun
     def check(battler, scene)
       battle = battler.battle
       give($PokemonBag)   # the Bag took the Gun out when it was picked; a refusal must not cost it
-      target, reason = battle.opponent || battle.isOnline? || $game_switches[:No_Catching] ? [nil, refusal(battle)] : target_of(battler)
+      reason = refusal(battle)
+      target, reason = target_of(battler) unless reason
       scene.pbDisplay(reason) if reason
       battle.instance_variable_set(:@gun_target, reason ? nil : target)
       reason.nil?
@@ -128,6 +168,31 @@ RebornHook.around('PokeBattle_BattleCommon', :pbStorePokemon, :gun) do |game, po
 
   pbDisplayPaused(_INTL("{1} died of its gunshot wounds.", pokemon.name))
 end
+
+# The player's Pokémon won't choose a move that would hurt a shot foe...
+RebornHook.around('PokeBattle_Battle', :pbCanChooseMove?, :gun) do |game, index, move_index, show, *rest|
+  next false unless game.call(index, move_index, show, *rest)
+
+  foe = Gun.pitied(self, index)
+  move = foe && battlers[index].moves[move_index]
+  next true unless move && Gun.harms?(battlers[index], move)
+
+  pbDisplayPaused(_INTL("{1} can't bring itself to hurt the wounded {2}!", battlers[index].pbThis, foe.name)) if show
+  false
+end
+
+# ...and doesn't fall back on Struggle when every move is ruled out.
+RebornHook.around('PokeBattle_Battle', :pbAutoChooseMove, :gun) do |game, index, *rest|
+  foe = Gun.pitied(self, index)
+  next game.call(index, *rest) unless foe && (0..3).none? { |i| pbCanChooseMove?(index, i, false) }
+
+  pbDisplayPaused(_INTL("{1} can't bring itself to hurt the wounded {2}!", battlers[index].pbThis, foe.name))
+  false
+end
+
+# The Gun works only on encounters the game itself rolls.
+RebornHook.around('Object', :pbBattleOnStepTaken, :gun) { |game, *args| Gun.random_encounter { game.call(*args) } }
+RebornHook.around('Object', :pbEncounter, :gun) { |game, *args| Gun.random_encounter { game.call(*args) } }
 
 # Saves are written without the Gun (see the top of this file).
 RebornHook.around('Object', :saveNew, :gun) { |game, *args| Gun.without { game.call(*args) } }
