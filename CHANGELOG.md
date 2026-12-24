@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.7.1 - 2026-12-24
+- The Gun's Bag description is now just "Go ahead. Try it."
+
 ## 1.7.0 - 2026-12-24
 - Using the Gun from the Bag outside battle now asks what to shoot. The sky gets you a Pidgey ("...It had a family."). A party Pokémon only wags its tail, you feel terrible, and it gains 1 friendship.
 - Once you've shot a wild Pokémon, the Pokémon Center nurse now and then warns you about some maniac shooting wild Pokémon.
