@@ -16,6 +16,8 @@ class Scene_Pokegear
   def checkChoice; $base_called = true; end
 end
 class Win; attr_accessor :index; end
+class Mon; attr_reader :hp; def initialize(hp, egg = false); @hp = hp; @egg = egg; end; def isEgg?; @egg; end; end
+Trainer = Struct.new(:party)
 
 load_core
 load_mod('zzzz_pokegear_healer')
@@ -25,6 +27,7 @@ class PokegearHealerTest < Minitest::Test
     $game_switches = Switches.new
     $game_variables = Variables.new
     $PokemonBag = Bag.new
+    $Trainer = Trainer.new([Mon.new(20), Mon.new(0, true)])
     $messages.clear
     $healed_all = 0
     $base_called = false
@@ -61,6 +64,18 @@ class PokegearHealerTest < Minitest::Test
     press(0)
     assert $base_called
     assert_equal 0, $healed_all
+  end
+
+  # Nuzlocke mode: pbHealAll leaves fainted Pokémon fainted, so the message mustn't say all were restored.
+  def test_says_when_fainted_pokemon_stayed_fainted
+    $Trainer.party << Mon.new(0)
+    PokegearHealer.heal_party
+    assert_equal ["Your Pokémon were healed. Fainted Pokémon stay fainted."], $messages
+  end
+
+  def test_says_full_health_when_nothing_is_fainted
+    PokegearHealer.heal_party
+    assert_equal ["Your Pokémon were restored to full health!"], $messages
   end
 
   def test_blocked_like_remote_pc

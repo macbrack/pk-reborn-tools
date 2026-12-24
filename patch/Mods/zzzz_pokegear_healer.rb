@@ -29,7 +29,11 @@ module PokegearHealer
     end
     pbHealAll
     pbMEPlay("Pokemon Healing")
-    Kernel.pbMessage(_INTL("Your Pokémon were restored to full health!"))
+    if $Trainer.party.any? { |p| !p.isEgg? && p.hp <= 0 }
+      Kernel.pbMessage(_INTL("Your Pokémon were healed. Fainted Pokémon stay fainted."))
+    else
+      Kernel.pbMessage(_INTL("Your Pokémon were restored to full health!"))
+    end
     true
   end
 end

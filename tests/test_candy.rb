@@ -3,7 +3,13 @@ require_relative 'support/game'
 
 Map = Struct.new(:map_id)
 $received = []
+$said = []
+BAGMAXPERSLOT = 999
+class Bag; attr_accessor :held; def pbQuantity(_); held || 0; end; end
+def getItemName(item); item.to_s; end
+def _INTL(s, *a); a.each_with_index { |v, i| s = s.gsub("{#{i + 1}}", v.to_s) }; s; end
 module Kernel
+  def self.pbMessage(text, *); $said << text; end
   def self.pbReceiveItem(item, quantity = 1, plural = nil)
     $received << [item, quantity, plural]
     true
@@ -17,7 +23,9 @@ class CandyMultiplierTest < Minitest::Test
   def setup
     $game_switches = Switches.new
     $game_map = Map.new(38)
+    $PokemonBag = Bag.new
     $received.clear
+    $said.clear
   end
 
   def test_grand_hall_trainer_bonus_is_multiplied_for_every_size
@@ -61,6 +69,28 @@ class CandyMultiplierTest < Minitest::Test
     $game_map = nil
     Kernel.pbReceiveItem(:EXPCANDYS, 3, "Exp. Candies S")
     assert_equal 3, $received.last[1]
+  end
+
+  # The bag holds 999 of an item and drops the rest without a word (Scripts/Bag.rb, pbStoreItem).
+  def test_the_boost_stops_at_the_bags_room_and_says_so
+    $PokemonBag.held = 900
+    Kernel.pbReceiveItem(:EXPCANDYXL, 12, "Exp. Candies XL")
+    assert_equal 99, $received.last[1]
+    assert_equal ["Your Bag can't hold more than 999 Exp. Candies XL."], $said
+  end
+
+  def test_a_full_bag_never_gets_less_than_the_games_own_amount
+    $PokemonBag.held = 999
+    Kernel.pbReceiveItem(:EXPCANDYXL, 12, "Exp. Candies XL")
+    assert_equal 12, $received.last[1]
+    assert_equal 1, $said.length
+  end
+
+  def test_no_bag_message_when_everything_fits
+    $PokemonBag.held = 759
+    Kernel.pbReceiveItem(:EXPCANDYXL, 12, "Exp. Candies XL")
+    assert_equal 240, $received.last[1]
+    assert_empty $said
   end
 
   def test_loading_twice_does_not_stack
