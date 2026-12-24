@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.0 - 2026-12-24
+- New free, never-ending Gun in your Bag's battle items: use it in a wild battle to take 99% of the target's remaining HP (it never knocks out). A Pokémon you shot dies if you catch it, and is not stored. Not usable in Trainer, boss or uncatchable battles, or against two foes at once.
+
 ## 1.3.1 - 2026-12-24
 - Friendship moved from the INFO page (where it overlapped) to the Trainer Memo page: a "Friendship: 255" line under the memo text.
 
