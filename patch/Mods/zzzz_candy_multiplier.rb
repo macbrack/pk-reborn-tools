@@ -32,6 +32,11 @@ module CandyMultiplier
   # would copy a prepended hook, whose super then finds the randomizer's new method, and the
   # first item received would loop until "stack level too deep".
   def self.install
+    # The old standalone mod (1.0.0) prepended CandyMultiplier::Hook. A copy of it left in
+    # patch/Mods under another name loads before this file, and an alias over a prepended method
+    # loops on the first item received, so its method is taken off.
+    Hook.send(:remove_method, :pbReceiveItem) if const_defined?(:Hook, false) && Hook.method_defined?(:pbReceiveItem, false)
+
     game = Kernel.singleton_class.instance_method(:pbReceiveItem)
     return if game.original_name == :candy_multiplier_pbReceiveItem # already on
 

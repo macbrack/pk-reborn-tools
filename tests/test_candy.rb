@@ -121,4 +121,27 @@ class CandyMultiplierTest < Minitest::Test
       assert_equal [[:EXPCANDYS, 60, "Exp. Candies S"], [:TM34, 1, nil]], $received
     end
   end
+
+  # A copy of the old standalone file (1.0.0, which prepended its hook) kept under another name, such as
+  # "zzzz_candy_multiplier (1).rb", loads before the pack's: no F12 needed for it to loop.
+  def test_an_old_standalone_copy_loading_first_neither_loops_nor_stacks
+    eval(<<~'OLD', TOPLEVEL_BINDING)
+      def Kernel.pbReceiveItem(item, quantity = 1, plural = nil)
+        $received << [item, quantity, plural]
+        true
+      end
+      module CandyMultiplier
+        module Hook
+          def pbReceiveItem(item, quantity = 1, plural = nil)
+            super(item, quantity * 10, plural)
+          end
+        end
+      end
+      Kernel.singleton_class.prepend(CandyMultiplier::Hook)
+    OLD
+    load MOD
+    Kernel.pbReceiveItem(:EXPCANDYS, 3, "Exp. Candies S")
+    Kernel.pbReceiveItem(:PLUMEFOSSIL)
+    assert_equal [[:EXPCANDYS, 60, "Exp. Candies S"], [:PLUMEFOSSIL, 1, nil]], $received
+  end
 end
