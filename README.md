@@ -1,6 +1,6 @@
 # Reborn Tools
 
-Small quality-of-life mods for Pokémon Reborn (Episode 19.5, with or without AllGen). No new Pokémon or items.
+Small quality-of-life mods for Pokémon Reborn (Episode 19.5, with or without AllGen). No new Pokémon; the Gun is the only new item.
 
 | Mod | What it does | File |
 |---|---|---|
@@ -8,6 +8,7 @@ Small quality-of-life mods for Pokémon Reborn (Episode 19.5, with or without Al
 | Candy Multiplier | **20x** the free Exp. Candies in the Grand Hall (the battle-for-candies trainers and the Sunkern mascot). Nothing else changes, and nothing happens in Randomized Challenge runs. | `zzzz_candy_multiplier.rb` |
 | Incubator Utilities | **Incubator Tools** at the Day Care Incubator: make 10 to 300 eggs at once (optionally keeping only shinies) and hatch a box or everything without animations. No odds change. | `zzzz_incubator_utilities.rb` |
 | Power Items | Pick **EV Boost** in a Power item's Bag menu to set how many EVs the six Power items (Weight, Bracer, Belt, Lens, Band, Anklet) give per battle, from 4 to 256 (4, 8, 16, 32, 64, 96, 128, 192, 256) (the game's 32 stays the default). The 252 and 510 EV limits still apply. | `zzzz_power_items.rb` |
+| Gun | A free, never-ending **Gun** in the Bag's battle-item pocket. Use it in a wild battle (it takes your turn) to take 99% of the target's remaining HP; it never knocks out. Not usable in Trainer battles, boss or SOS battles, or encounters you can't catch. If you catch a Pokémon you shot, it dies and is not stored (treated as released). The Gun is never saved, so a save still loads if you delete the mod. | `zzzz_gun.rb` (icon in `Graphics/Icons/`) |
 
 ## Install
 Download `reborn-tools.zip` from the [latest release](https://github.com/macbrack/pk-reborn-tools/releases/latest) and
