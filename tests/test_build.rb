@@ -10,7 +10,7 @@ class BuildTest < Minitest::Test
     assert_equal ['patch/Graphics/Icons/gun.png', 'patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png',
                   'patch/Mods/zzzz_0_reborn_tools.rb', 'patch/Mods/zzzz_candy_multiplier.rb',
                   'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_gun.rb',
-                  'patch/Mods/zzzz_incubator_utilities.rb',
+                  'patch/Mods/zzzz_incubator_utilities.rb', 'patch/Mods/zzzz_item_move.rb',
                   'patch/Mods/zzzz_pokegear_healer.rb', 'patch/Mods/zzzz_power_items.rb'], Build.files
   end
 
