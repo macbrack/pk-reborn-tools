@@ -1,8 +1,9 @@
 # Gun: a free, never-ending Bag item that helps with catching a wandering wild Pokémon by shooting it down to 1% of the
 # HP it has left.
 #
-# The Gun sits in the Bag's battle-item pocket and is used from the battle Bag like a Poké Ball: it takes the player's
-# turn. It works only on Pokémon met by walking, fishing, Rock Smash, Headbutt and the like. It refuses in Trainer
+# The Gun sits in the Bag's Key Items tab and is used from the battle Bag like a Poké Ball: it takes the player's
+# turn. (It carries the game's battleitem flag, which the battle Bag needs to skip the "use on which Pokémon" step and
+# which would file it under Medicine, so pbGetPocket is told otherwise below.) It works only on Pokémon met by walking, fishing, Rock Smash, Headbutt and the like. It refuses in Trainer
 # battles, scripted (static) encounters, boss and SOS battles, online battles, and with two foes on the field (a Poké
 # Ball can't aim then either). The shot never knocks a Pokémon out.
 #
@@ -40,6 +41,11 @@ module Gun
 
     def random?
       @random_depth > 0
+    end
+
+    # The Bag's last tab, Key Items.
+    def pocket
+      pbPocketNames.length - 1
     end
 
     def register
@@ -193,6 +199,9 @@ end
 # The Gun works only on encounters the game itself rolls.
 RebornHook.around('Object', :pbBattleOnStepTaken, :gun) { |game, *args| Gun.random_encounter { game.call(*args) } }
 RebornHook.around('Object', :pbEncounter, :gun) { |game, *args| Gun.random_encounter { game.call(*args) } }
+
+# Medicine is where the game files battle items; the Gun lives in Key Items instead.
+RebornHook.around('Object', :pbGetPocket, :gun) { |game, item| item == Gun::ITEM ? Gun.pocket : game.call(item) }
 
 # Saves are written without the Gun (see the top of this file).
 RebornHook.around('Object', :saveNew, :gun) { |game, *args| Gun.without { game.call(*args) } }
