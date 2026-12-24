@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the project's scoped check before every push: scripts/scoped_check.py with checks.json.
+# Turn it on once per clone: git config core.hooksPath .githooks
+# Skip it for one push that must go now: git push --no-verify
+# Works in Git Bash on Windows, macOS, Linux and Claude's cloud sessions. On Windows, python3 can be
+# a Microsoft Store stub that fails, so each candidate is tried before it's used.
+for py in python3 python py; do
+  if command -v "$py" >/dev/null 2>&1 &&
+     "$py" -c "import sys; sys.exit(sys.version_info < (3, 9))" >/dev/null 2>&1; then
+    exec "$py" scripts/scoped_check.py --pre-push
+  fi
+done
+echo "pre-push: no Python 3.9 or newer found; install it, or push with --no-verify after running the checks by hand." >&2
+exit 1

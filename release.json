@@ -1,0 +1,13 @@
+{
+  "packages": [
+    {
+      "name": "Reborn Tools",
+      "changes": "changes",
+      "changelog": "CHANGELOG.md",
+      "heading": "## {version} - {date}",
+      "versions": [{"file": "version.json", "key": "version"}],
+      "shipped": ["patch/**", "tools/build.rb"],
+      "tag": "v{version}"
+    }
+  ]
+}

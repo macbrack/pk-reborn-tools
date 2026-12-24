@@ -1,0 +1,5 @@
+{
+  "full": ["ruby tools/lint.rb", "ruby tests/run.rb", "{python} scripts/release.py check"],
+  "always": ["{python} scripts/release.py check"],
+  "skip": ["README.md", "AGENTS.md", "CLAUDE.md", ".gitignore"]
+}
