@@ -231,11 +231,47 @@ class UpdateTest < Minitest::Test
     refute scene.shown.any? { |c| c.start_with?("Update Reborn Tools") }
   end
 
-  def test_accepting_installs_and_closes_the_game
+  def test_accepting_installs_and_restarts_the_game
     RebornTools.latest = '1.1.0'
-    serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run } }
+    started = nil
+    RebornTools.stub(:relaunch, -> { started = true }) do
+      serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run } }
+    end
+    assert_includes File.read(CORE), 'VERSION = "1.1.0"'
+    assert started
+    assert_includes $said.last, 'restarts now'
+  end
+
+  def test_when_the_game_cannot_be_restarted_it_closes_and_says_so
+    RebornTools.latest = '1.1.0'
+    RebornTools.stub(:relaunch, false) do
+      serve(release('1.1.0')) { assert_raises(SystemExit) { RebornTools.run } }
+    end
     assert_includes File.read(CORE), 'VERSION = "1.1.0"'
     assert_includes $said.last, 'start it again'
+  end
+
+  def test_relaunch_starts_the_exe_and_never_raises
+    spawned = nil
+    spawn = ->(cmd, **opts) { spawned = [cmd, opts]; 4242 }
+    RebornTools.stub(:game_exe, 'C:\\Games\\Game.exe') do
+      Process.stub(:spawn, spawn) { Process.stub(:detach, nil) { assert RebornTools.relaunch } }
+    end
+    assert_includes spawned[0], 'start "" "C:\\Games\\Game.exe"'
+    assert_equal Dir.pwd, spawned[1][:chdir]
+    RebornTools.stub(:game_exe, nil) { refute RebornTools.relaunch }
+    RebornTools.stub(:game_exe, 'x.exe') { Process.stub(:spawn, ->(*) { raise Errno::ENOENT }) { refute RebornTools.relaunch } }
+  end
+
+  def test_game_exe_is_game_exe_when_windows_cannot_say
+    File.write('Game.exe', '')
+    assert_nil RebornTools.game_exe   # Win32API is absent here
+    Object.const_set(:Win32API, Class.new { def initialize(*); end; def call(*) 0; end })
+    assert_equal File.expand_path('Game.exe'), RebornTools.game_exe
+    File.write('Other.exe', '')
+    assert_nil RebornTools.game_exe
+  ensure
+    Object.send(:remove_const, :Win32API) if Object.const_defined?(:Win32API)
   end
 
   def test_a_failed_download_changes_nothing

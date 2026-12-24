@@ -263,12 +263,12 @@ module RebornTools
       Dir.mkdir(dir)
     end
 
-    # The title screen's choice: asks, downloads while a message says so, installs and closes the game.
+    # The title screen's choice: asks, downloads while a message says so, installs and starts the game again.
     def run
       version = available
       return if version.nil?
-      return unless Kernel.pbConfirmMessage(_INTL("Update Reborn Tools to {1}? The game closes afterwards; start it " \
-                                                  "again to play on the new version.", version))
+      return unless Kernel.pbConfirmMessage(_INTL("Update Reborn Tools to {1}? The game restarts afterwards, on the " \
+                                                  "new version.", version))
       text = nil
       worker = Thread.new { text = download(SOURCE) }
       wait(worker, _INTL("Downloading Reborn Tools {1}...", version))
@@ -283,7 +283,11 @@ module RebornTools
       unless put(files)
         return say(_INTL("The update couldn't be written to the game folder, so nothing was changed."))
       end
-      say(_INTL("Reborn Tools is now {1}. The game will close: start it again to play.", found))
+      if relaunch
+        say(_INTL("Reborn Tools is now {1}. The game restarts now.", found))
+      else
+        say(_INTL("Reborn Tools is now {1}. The game will close: start it again to play.", found))
+      end
       exit
     rescue StandardError => e
       echoln("Reborn Tools update failed: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
@@ -292,6 +296,30 @@ module RebornTools
 
     def say(text)
       Kernel.pbMessage(text)
+    end
+
+    # Starts the game's own exe again once this process has closed (a pause lets it let go of the window and the
+    # sound first). true when that was started; false leaves the player to start the game, as before.
+    def relaunch
+      exe = game_exe
+      return false if exe.nil?
+      Process.detach(Process.spawn(%(ping -n 3 127.0.0.1 >nul & start "" "#{exe}"), chdir: Dir.pwd))
+      true
+    rescue StandardError => e
+      echoln("Reborn Tools restart failed: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
+      false
+    end
+
+    # The running game's exe: Windows names it; Game.exe is the fallback when it's the only one in the folder.
+    def game_exe
+      buffer = "\0" * 520
+      length = Win32API.new('kernel32', 'GetModuleFileNameA', 'lpl', 'l').call(0, buffer, buffer.length)
+      path = buffer[0, length].to_s
+      return path if length > 0 && File.basename(path).downcase.end_with?('.exe') && File.file?(path)
+      exes = Dir.glob('*.exe')
+      File.expand_path(exes.first) if exes == ['Game.exe']
+    rescue StandardError
+      nil
     end
 
     # The engine's message box kept drawing while `worker` runs, so the game doesn't freeze.

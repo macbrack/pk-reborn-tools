@@ -23,7 +23,7 @@ which the others need.
 ## Updates
 When a newer version is out the game says so once per start, and the title screen shows **Update Reborn Tools**.
 Choosing it downloads the release from this repository over HTTPS, checks that this repository's release signed it
-and every file, installs it and closes the game. An update only ever replaces the pack's own files: never the draft
+and every file, installs it and restarts the game by itself (if it can't, it closes and says so). An update only ever replaces the pack's own files: never the draft
 connector's, another mod's or the game's. **Updating is optional**: ignore it or answer No and everything keeps working.
 
 ## Developing
