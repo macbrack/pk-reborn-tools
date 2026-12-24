@@ -2,7 +2,7 @@
 #
 # The Gun sits in the Bag's battle-item pocket and is used from the battle Bag like a Poké Ball: it takes the
 # player's turn. It refuses in Trainer battles, boss and SOS battles, encounters the game won't let you catch
-# and online battles. The shot never knocks a Pokémon out. A Pokémon that was shot dies if you catch it: the game
+# and online battles, and with two foes on the field (a Poké Ball can't aim then either). The shot never knocks a Pokémon out. A Pokémon that was shot dies if you catch it: the game
 # says so and the Pokémon goes neither to the party nor to a box, as if it were released (the Pokédex still counts it).
 #
 # The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun
@@ -30,22 +30,26 @@ module Gun
       bag.pbStoreItem(ITEM) if bag.pbQuantity(ITEM) <= 0
     end
 
-    # Takes the Gun out of every part of the Bag that a save keeps; true when it was there.
-    def take(bag)
-      return false unless bag && bag.pbQuantity(ITEM) > 0
-      bag.pockets.each { |pocket| pocket.delete(ITEM) }
-      bag.contents.delete(ITEM)
-      [bag.registeredItems, bag.favoriteItems].each { |list| list.delete(ITEM) if list }
-      true
-    end
-
-    # Runs the block without the Gun in the Bag, so what it writes holds none.
+    # Runs the block without the Gun in the Bag, so what it writes holds none, then puts everything back as it was.
     def without
       bag = $PokemonBag
-      had = take(bag)
+      return yield unless bag && bag.pbQuantity(ITEM) > 0
+      kept = { pockets: bag.pockets.map { |pocket| pocket.index(ITEM) }, qty: bag.contents[ITEM],
+               lists: [bag.registeredItems, bag.favoriteItems].map { |list| list && list.index(ITEM) } }
+      bag.pockets.each { |pocket| pocket.delete(ITEM) }
+      bag.contents.delete(ITEM)
+      [bag.registeredItems, bag.favoriteItems].each { |list| list && list.delete(ITEM) }
       yield
     ensure
-      give(bag) if had
+      restore(bag, kept) if kept
+    end
+
+    def restore(bag, kept)
+      bag.contents[ITEM] = kept[:qty]
+      bag.pockets.each_with_index { |pocket, i| pocket.insert(kept[:pockets][i], ITEM) if kept[:pockets][i] }
+      [bag.registeredItems, bag.favoriteItems].each_with_index do |list, i|
+        list.insert(kept[:lists][i], ITEM) if list && kept[:lists][i]
+      end
     end
 
     # The damage of one shot at `hp`: never all of it.
@@ -70,32 +74,27 @@ module Gun
       end
     end
 
-    def shots(battle)
-      battle.instance_variable_get(:@gun_shots) || battle.instance_variable_set(:@gun_shots, [])
+    # Marked on the Pokémon itself, so it still counts if the Pokémon escapes and is caught in a later battle.
+    def shot?(pokemon)
+      pokemon.instance_variable_get(:@gun_shot) == true
     end
 
-    def shot?(battle, pokemon)
-      shots(battle).any? { |p| p.equal?(pokemon) }
-    end
-
-    # Picks the foe to shoot, as a Poké Ball does; nil when there's none or the player backs out.
-    def choose_target(battler, scene)
+    # The one foe the Gun can aim at (like a Poké Ball it can't pick between two), or why not.
+    def target_of(battler)
       foes = [battler.pbOpposing1, battler.pbOpposing2].reject(&:isFainted?)
-      return foes.first if foes.length <= 1
-      index = battler.battle.scene.pbChooseBallTarget(battler.index)
-      index < 0 ? nil : battler.battle.battlers[index]
+      return [nil, _INTL("But there was no target...")] if foes.empty?
+      return [nil, _INTL("It's impossible to aim when there are two Pokémon!")] if foes.length > 1
+      [foes.first, target_refusal(foes.first)]
     end
 
     # Before the turn is spent: true when the Gun can be fired. Remembers the target for `fire`.
     def check(battler, scene)
       battle = battler.battle
       give($PokemonBag)   # the Bag took the Gun out when it was picked; a refusal must not cost it
-      reason = refusal(battle)
-      target = reason ? nil : choose_target(battler, scene)
-      reason ||= target && target_refusal(target)
+      target, reason = battle.opponent || battle.isOnline? || $game_switches[:No_Catching] ? [nil, refusal(battle)] : target_of(battler)
       scene.pbDisplay(reason) if reason
       battle.instance_variable_set(:@gun_target, reason ? nil : target)
-      !reason && !target.nil?
+      reason.nil?
     end
 
     def fire(battler, battle)
@@ -106,7 +105,7 @@ module Gun
       battle.pbDisplayBrief(_INTL("{1} fired the Gun at {2}!", battle.pbPlayer.name, target.pbThis(true)))
       battle.scene.pbDamageAnimation(target, 0)
       target.pbReduceHP(damage(target.hp), true, false)
-      shots(battle).push(target.pokemon)
+      target.pokemon.instance_variable_set(:@gun_shot, true)
       battle.pbDisplay(_INTL("{1} was badly wounded!", target.pbThis))
     end
   end
@@ -125,7 +124,7 @@ end
 
 # A shot Pokémon that is caught dies instead of being stored.
 RebornHook.around('PokeBattle_BattleCommon', :pbStorePokemon, :gun) do |game, pokemon, *rest|
-  next game.call(pokemon, *rest) unless Gun.shot?(self, pokemon)
+  next game.call(pokemon, *rest) unless Gun.shot?(pokemon)
 
   pbDisplayPaused(_INTL("{1} died of its gunshot wounds.", pokemon.name))
 end

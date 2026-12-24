@@ -24,6 +24,7 @@ class PokemonBag
   def pockets; @pockets; end
   def pbQuantity(i); @contents[i].nil? ? 0 : @contents[i]; end
   def pbStoreItem(item, qty = 1)
+    $cache.items[item] ||= ItemData.new(item, {})
     @contents[item] = 0 if @contents[item].nil?
     @pockets[$cache.items[item].checkFlag?(:battleitem) ? 2 : 1].push(item) if @contents[item] == 0
     @contents[item] = [999, @contents[item] + qty].min
@@ -172,17 +173,24 @@ class GunTest < Minitest::Test
     assert_equal ["The wild Foe is too weak to shoot."], @battle.scene.shown
   end
 
-  def test_two_foes_ask_which_to_shoot
+  def test_two_foes_are_refused_like_a_poke_ball
     other = Foe.new(@battle, 3, 80, "Other")
     @me.opposing = [@foe, other]
-    @battle.battlers = [@me, @foe, nil, other]
-    @battle.scene.picked = 3
+    refute check
+    assert_equal ["It's impossible to aim when there are two Pokémon!"], @battle.scene.shown
+    assert_equal 200, @foe.hp
+  end
+
+  def test_a_fainted_second_foe_leaves_one_target
     assert check
     fire
-    assert_equal 200, @foe.hp
-    assert_equal 1, other.hp
-    @battle.scene.picked = -1
+    assert_equal 2, @foe.hp
+  end
+
+  def test_no_target_is_refused
+    @foe.fainted = true
     refute check
+    assert_equal ["But there was no target..."], @battle.scene.shown
   end
 
   def test_catching_a_shot_pokemon_stores_nothing_and_says_so
@@ -203,23 +211,27 @@ class GunTest < Minitest::Test
     assert_equal [other, other], @battle.stored
   end
 
-  def test_the_shot_list_is_per_battle
+  def test_the_mark_stays_with_the_pokemon_into_a_later_battle
     check
     fire
-    other_battle = FakeBattle.new
-    other_battle.pbStorePokemon(@foe.pokemon)
-    assert_equal [@foe.pokemon], other_battle.stored
+    later = FakeBattle.new
+    later.pbStorePokemon(@foe.pokemon)
+    assert_empty later.stored
+    assert_includes later.shown, "Foe died of its gunshot wounds."
   end
 
-  def test_saves_hold_no_gun_and_the_bag_keeps_it_after
+  def test_saves_hold_no_gun_and_the_bag_is_exactly_as_it_was_after
+    $PokemonBag.pbStoreItem(:POTION)
+    $PokemonBag.pockets[2].unshift(:ANTIDOTE)
     $PokemonBag.pbStoreItem(:GUN)
-    $PokemonBag.registeredItems << :GUN
+    $PokemonBag.pockets[2].insert(1, $PokemonBag.pockets[2].delete(:GUN))
+    $PokemonBag.registeredItems.push(:POTION, :GUN)
     $PokemonBag.favoriteItems << :GUN
+    before = [$PokemonBag.pockets.map(&:dup), $PokemonBag.contents.dup, $PokemonBag.registeredItems.dup, $PokemonBag.favoriteItems.dup]
     saveNew
     assert_equal "hash", makeSaveHash
     assert_equal [0, false], $written
-    assert_equal 1, $PokemonBag.pbQuantity(:GUN)
-    assert_equal [:GUN], $PokemonBag.pockets[2]
+    assert_equal before, [$PokemonBag.pockets, $PokemonBag.contents, $PokemonBag.registeredItems, $PokemonBag.favoriteItems]
   end
 
   def test_saving_without_a_gun_leaves_the_bag_alone
