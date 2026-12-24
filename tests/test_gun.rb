@@ -45,12 +45,17 @@ module PokeBattle_BattleCommon
 end
 
 Mon = Struct.new(:name)
+Move = Struct.new(:move, :basedamage, :category, :type) do
+  def betterCategory(user, type); category; end
+end
 class Foe
   attr_reader :pokemon, :hp, :index, :battle
-  attr_accessor :boss, :sos, :fainted, :opposing
+  attr_accessor :boss, :sos, :fainted, :opposing, :moves, :types
   def initialize(battle, index, hp, name = "Foe")
-    @battle = battle; @index = index; @hp = hp; @pokemon = Mon.new(name)
+    @battle = battle; @index = index; @hp = hp; @pokemon = Mon.new(name); @moves = []; @types = []
   end
+  def name; pokemon.name; end
+  def hasType?(t); types.include?(t); end
   def isbossmon; boss; end
   def issossmon; sos; end
   def isFainted?; fainted || @hp <= 0; end
@@ -70,12 +75,16 @@ class FakeScene
   def pbChooseBallTarget(i); picked; end
 end
 
-class FakeBattle
+class PokeBattle_Battle
   attr_accessor :opponent, :online, :battlers
   attr_reader :scene, :said
   def initialize; @scene = FakeScene.new; @said = []; @opponent = nil; end
   def isOnline?; online; end
   def pbPlayer; Struct.new(:name).new("Ash"); end
+  def pbOwnedByPlayer?(i); i.even?; end
+  def pbCanChooseMove?(i, m, show, flags = {}); !@battlers[i].moves[m].nil?; end
+  def pbAutoChooseMove(i, show = true); @struggled = i; true; end
+  attr_reader :struggled
   def pbDisplayBrief(m); @said << m; end
   def pbDisplay(m); @said << m; end
   include PokeBattle_BattleCommon
@@ -83,6 +92,9 @@ end
 
 # Two stand-ins for what saveNew and makeSaveHash write: the Gun must be absent while they run.
 $written = []
+$encounters = []
+def pbBattleOnStepTaken; $encounters << Gun.random?; end
+def pbEncounter(type); $encounters << Gun.random?; true; end
 def saveNew; $written << $PokemonBag.pbQuantity(:GUN); true; end
 def makeSaveHash; $written << $PokemonBag.pockets.flatten.include?(:GUN); "hash"; end
 
@@ -94,7 +106,7 @@ class GunTest < Minitest::Test
     $game_switches = Switches.new
     $PokemonBag = PokemonBag.new
     $written.clear
-    @battle = FakeBattle.new
+    @battle = PokeBattle_Battle.new
     @foe = Foe.new(@battle, 1, 200)
     @dead = Foe.new(@battle, 3, 0); @dead.fainted = true
     @foe.opposing = [@foe, @dead]
@@ -103,7 +115,10 @@ class GunTest < Minitest::Test
     @battle.battlers = [@me, @foe, nil, @dead]
   end
 
-  def check(battler = @me); ItemHandlers::BattleUseOnBattler[:GUN].call(:GUN, battler, @battle.scene); end
+  def check(battler = @me, random: true)
+    run = -> { ItemHandlers::BattleUseOnBattler[:GUN].call(:GUN, battler, @battle.scene) }
+    random ? Gun.random_encounter(&run) : run.call
+  end
   def fire(battler = @me); ItemHandlers::UseInBattle[:GUN].call(:GUN, battler, @battle); end
 
   def test_the_item_is_registered_as_a_free_unsellable_battle_item
@@ -166,6 +181,22 @@ class GunTest < Minitest::Test
     assert check
   end
 
+  def test_static_encounters_are_refused
+    refute check(random: false)
+    assert_equal ["The Gun only works on wandering wild Pokémon."], @battle.scene.shown
+    assert_equal 200, @foe.hp
+  end
+
+  def test_the_games_own_encounter_entry_points_count_as_wandering
+    $encounters.clear
+    pbBattleOnStepTaken
+    assert_equal true, pbEncounter(1)
+    assert_equal [true, true], $encounters
+    refute Gun.random?
+    pbEncounter(1) rescue nil
+    refute Gun.random?
+  end
+
   def test_a_nearly_dead_target_is_refused
     @foe = Foe.new(@battle, 1, 1)
     @me.opposing = [@foe, @dead]
@@ -214,7 +245,7 @@ class GunTest < Minitest::Test
   def test_the_mark_stays_with_the_pokemon_into_a_later_battle
     check
     fire
-    later = FakeBattle.new
+    later = PokeBattle_Battle.new
     later.pbStorePokemon(@foe.pokemon)
     assert_empty later.stored
     assert_includes later.shown, "Foe died of its gunshot wounds."
@@ -239,6 +270,70 @@ class GunTest < Minitest::Test
     assert_equal [0], $written
     assert_equal 0, $PokemonBag.pbQuantity(:GUN)
     refute $PokemonBag.contents.key?(:GUN)
+  end
+
+  def shoot
+    check
+    fire
+  end
+
+  def can(index = 0, slot = 0)
+    @battle.pbCanChooseMove?(index, slot, true)
+  end
+
+  def test_pity_refuses_damaging_moves_against_a_shot_foe_and_says_so
+    @me.moves = [Move.new(:TACKLE, 40, :physical), Move.new(:SEISMICTOSS, 1, :physical), Move.new(:GROWL, 0, :status)]
+    shoot
+    refute can(0, 0)
+    refute can(0, 1)
+    assert can(0, 2)
+    assert_equal ["The wild Mine can't bring itself to hurt the wounded Foe!"] * 2, @battle.shown.grep(/bring itself/)
+  end
+
+  def test_pity_also_covers_status_moves_that_wear_it_down_or_call_other_moves
+    names = Gun::PITY_STATUS + Gun::PITY_CALLERS
+    @me.moves = names.map { |m| Move.new(m, 0, :status) }.first(4)
+    shoot
+    4.times { |i| refute can(0, i), names[i].to_s }
+    @me.moves = [Move.new(:CURSE, 0, :status), Move.new(:SWORDSDANCE, 0, :status), Move.new(:WILLOWISP, 0, :status)]
+    assert can(0, 0)
+    @me.types = [:GHOST]
+    refute can(0, 0)
+    assert can(0, 1)
+  end
+
+  def test_no_pity_without_a_shot_for_unshot_foes_or_for_other_trainers
+    @me.moves = [Move.new(:TACKLE, 40, :physical)]
+    assert can
+    shoot
+    refute can
+    ally = Foe.new(@battle, 2, 50, "Partner")   # odd/even: index 2 is the player's side, 1 and 3 are not
+    ally.moves = [Move.new(:TACKLE, 40, :physical)]
+    ally.opposing = [@foe, @dead]
+    @battle.battlers = [@me, @foe, ally, @dead]
+    refute can(2)
+    @foe.moves = [Move.new(:TACKLE, 40, :physical)]
+    assert can(1)   # the wild foe's own moves are untouched
+  end
+
+  def test_a_failed_base_check_stays_failed
+    @me.moves = []
+    shoot
+    refute can
+  end
+
+  def test_pity_replaces_struggle_when_no_move_is_left
+    @me.moves = [Move.new(:TACKLE, 40, :physical)]
+    shoot
+    refute @battle.pbAutoChooseMove(0)
+    assert_nil @battle.struggled
+    assert_includes @battle.shown, "The wild Mine can't bring itself to hurt the wounded Foe!"
+  end
+
+  def test_struggle_is_untouched_without_a_shot_foe
+    @me.moves = []
+    assert @battle.pbAutoChooseMove(0)
+    assert_equal 0, @battle.struggled
   end
 
   def test_a_soft_reset_does_not_loop
