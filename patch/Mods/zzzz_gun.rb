@@ -11,6 +11,10 @@
 # Gun.harms?). The target can still attack, and the player can always run from it, whatever traps them. A shot Pokémon that is caught dies: the game says so and the Pokémon goes
 # neither to the party nor to a box, as if it were released (the Pokédex still counts it).
 #
+# Outside battle the Bag's Use asks what to shoot, and nothing is hurt: the sky gets a Pidgey, a party Pokémon gets a
+# wagging tail and a guilty player (and one friendship point, because it thinks you were playing). Once the player has
+# shot a wild Pokémon, the Pokémon Center nurse now and then mentions the maniac out there shooting wild Pokémon.
+#
 # The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun back
 # in the Bag whenever the Bag opens, and a new game or an old save gets it the same way.
 
@@ -29,6 +33,12 @@ module Gun
   PITY_CALLERS = %i[METRONOME COPYCAT MIRRORMOVE ASSIST NATUREPOWER MEFIRST].freeze
 
   @random_depth = 0
+
+  NURSE_ODDS = 3   # one heal in this many gets a nurse line, once a wild Pokémon has been shot
+  NURSE_LINES = [
+    "By the way, I've heard there's some maniac out there shooting wild Pokémon. Please be careful!",
+    "Do take care out there. People say someone has been shooting wild Pokémon, and nobody knows who."
+  ].freeze
 
   class << self
     # Runs a random encounter (the game's own step, fishing and similar entry points) so the Gun knows the battle is one.
@@ -147,6 +157,67 @@ module Gun
       reason.nil?
     end
 
+    def shots_fired
+      $PokemonGlobal && $PokemonGlobal.gun_shots.to_i || 0
+    end
+
+    # The Bag's Use outside battle.
+    def use_in_field
+      case Kernel.pbMessage(_INTL("Shoot what?"), [_INTL("The sky"), _INTL("A party Pokémon"), _INTL("Nothing")], 3)
+      when 0 then shoot_sky
+      when 1 then aim_at_party
+      end
+    end
+
+    def shoot_sky
+      Kernel.pbMessage(_INTL("You aim the Gun at the sky..."))
+      pbSEPlay("Explosion1", 70)
+      pbWait(150)
+      Kernel.pbMessage(_INTL("Something small tumbles out of the sky and lands at your feet."))
+      Kernel.pbMessage(_INTL("It's a Pidgey."))
+      Kernel.pbMessage(_INTL("...It had a family."))
+    end
+
+    def aim_at_party
+      if $Trainer.pokemonCount == 0
+        Kernel.pbMessage(_INTL("There is no Pokémon."))
+        return
+      end
+      pokemon = choose_party_member
+      return unless pokemon
+      Kernel.pbMessage(_INTL("You aim the Gun at {1}...", pokemon.name))
+      Kernel.pbMessage(_INTL("{1} looks up at you and wags its tail.", pokemon.name))
+      Kernel.pbMessage(_INTL("You put the Gun away."))
+      Kernel.pbMessage(_INTL("You feel terrible."))
+      pokemon.happiness = [pokemon.happiness + 1, 255].min
+    end
+
+    # The party Pokémon the player picks (never an Egg), or nil.
+    def choose_party_member
+      pokemon = nil
+      pbFadeOutIn(99999) {
+        screen = PokemonScreen.new(PokemonScreen_Scene.new, $Trainer.party)
+        screen.pbStartScene(_INTL("Aim at which Pokémon?"), false)
+        loop do
+          chosen = screen.pbChoosePokemon
+          break if chosen < 0
+          pokemon = $Trainer.party[chosen]
+          break unless pokemon.isEgg?
+          pbPlayBuzzerSE
+          screen.pbDisplay(_INTL("You can't aim at an Egg."))
+          pokemon = nil
+        end
+        screen.pbEndScene
+      }
+      pokemon
+    end
+
+    # At a Pokémon Center, right after the party is healed.
+    def nurse_line
+      return unless shots_fired > 0 && rand(NURSE_ODDS) == 0
+      Kernel.pbMessage(NURSE_LINES.sample)
+    end
+
     def fire(battler, battle)
       give($PokemonBag)
       target = battle.instance_variable_get(:@gun_target)
@@ -156,14 +227,19 @@ module Gun
       battle.scene.pbDamageAnimation(target, 0)
       target.pbReduceHP(damage(target.hp), true, false)
       target.pokemon.instance_variable_set(:@gun_shot, true)
+      $PokemonGlobal.gun_shots = shots_fired + 1 if $PokemonGlobal
       battle.pbDisplay(_INTL("{1} was badly wounded!", target.pbThis))
     end
   end
 end
 
+# How many wild Pokémon the player has shot (the nurse remembers).
+PokemonGlobalMetadata.class_eval { attr_accessor :gun_shots }
+
 Gun.register
 
 ItemHandlers::BattleUseOnBattler.add(Gun::ITEM, lambda { |item, battler, scene| Gun.check(battler, scene) })
+ItemHandlers::UseFromBag.add(Gun::ITEM, proc { |item| Gun.use_in_field; next 1 })
 ItemHandlers::UseInBattle.add(Gun::ITEM, proc { |item, battler, battle| Gun.fire(battler, battle) })
 
 # The Bag hands the Gun over when it opens, in the field and in battle.
@@ -219,6 +295,9 @@ RebornHook.around('Object', :pbEncounter, :gun) { |game, *args| Gun.random_encou
 
 # Medicine is where the game files battle items; the Gun lives in Key Items instead.
 RebornHook.around('Object', :pbGetPocket, :gun) { |game, item| item == Gun::ITEM ? Gun.pocket : game.call(item) }
+
+# The Pokémon Center event asks this once the party is healed; the nurse speaks first.
+RebornHook.around('Kernel', :pbPokerus?, :gun, singleton: true) { |game, *args| Gun.nurse_line; game.call(*args) }
 
 # Saves are written without the Gun (see the top of this file).
 RebornHook.around('Object', :saveNew, :gun) { |game, *args| Gun.without { game.call(*args) } }

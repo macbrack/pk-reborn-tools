@@ -16,6 +16,7 @@ module ItemHandlers
   end
   BattleUseOnBattler = Table.new
   UseInBattle = Table.new
+  UseFromBag = Table.new
 end
 
 def pbPocketNames; %w[x Items Medicine Balls TMs Berries Crystals Favorites Key]; end
@@ -98,6 +99,35 @@ class PokeBattle_Battle
 end
 
 # Two stand-ins for what saveNew and makeSaveHash write: the Gun must be absent while they run.
+class PokemonGlobalMetadata; end
+Trainer = Struct.new(:party) do
+  def pokemonCount; party.length; end
+end
+class Pal
+  attr_accessor :name, :happiness
+  def initialize(name, happiness = 70, egg = false); @name = name; @happiness = happiness; @egg = egg; end
+  def isEgg?; @egg; end
+end
+$said = []
+$waited = 0
+$answers = []
+$picks = []
+module Kernel
+  def self.pbMessage(m, commands = nil, cancel = 0); $said << m; commands ? $answers.shift : 0; end
+  def self.pbPokerus?; false; end
+end
+def pbFadeOutIn(z); yield; end
+def pbWait(n); $waited += n; end
+def pbSEPlay(*); end
+def pbPlayBuzzerSE; $said << :buzzer; end
+class PokemonScreen_Scene; end
+class PokemonScreen
+  def initialize(scene, party); @party = party; end
+  def pbStartScene(help, double); $said << help; end
+  def pbChoosePokemon; $picks.shift; end
+  def pbDisplay(t); $said << t; end
+  def pbEndScene; end
+end
 $written = []
 $encounters = []
 def pbBattleOnStepTaken; $encounters << Gun.random?; end
@@ -113,6 +143,13 @@ class GunTest < Minitest::Test
     $game_switches = Switches.new
     $PokemonBag = PokemonBag.new
     $written.clear
+    $said.clear
+    $waited = 0
+    $answers.clear
+    $picks.clear
+    $PokemonGlobal = PokemonGlobalMetadata.new
+    @pals = [Pal.new('Pip', 200), Pal.new('Egg', 0, true), Pal.new('Max', 255)]
+    $Trainer = Trainer.new(@pals)
     @battle = PokeBattle_Battle.new
     @foe = Foe.new(@battle, 1, 200)
     @dead = Foe.new(@battle, 3, 0); @dead.fainted = true
@@ -373,6 +410,90 @@ class GunTest < Minitest::Test
     shoot
     assert_equal 0, @battle.pbRun(0, true)
     assert_equal 0, @battle.pbRun(1)   # the wild foe's side has no shot foe facing it
+  end
+
+  def use_in_field; ItemHandlers::UseFromBag[:GUN].call(:GUN); end
+
+  def test_using_the_gun_in_the_field_keeps_the_bag_open_and_the_gun
+    $answers << 2
+    assert_equal 1, use_in_field
+    assert_equal ["Shoot what?"], $said
+  end
+
+  def test_the_sky_gives_a_pidgey_after_a_long_pause
+    $answers << 0
+    use_in_field
+    assert_operator $waited, :>=, 120
+    assert_equal ["Shoot what?", "You aim the Gun at the sky...", "Something small tumbles out of the sky and lands at your feet.",
+                  "It's a Pidgey.", "...It had a family."], $said
+  end
+
+  def test_a_party_pokemon_wags_its_tail_and_gains_one_friendship
+    $answers << 1
+    $picks << 0
+    use_in_field
+    assert_equal ["You aim the Gun at Pip...", "Pip looks up at you and wags its tail.", "You put the Gun away.", "You feel terrible."], $said.last(4)
+    assert_equal 201, @pals[0].happiness
+  end
+
+  def test_friendship_stops_at_its_cap_and_nothing_else_changes
+    $answers << 1
+    $picks << 2
+    use_in_field
+    assert_equal 255, @pals[2].happiness
+    assert_equal 3, $Trainer.party.length
+  end
+
+  def test_eggs_cannot_be_aimed_at_and_backing_out_does_nothing
+    $answers << 1
+    $picks.push(1, -1)
+    use_in_field
+    assert_equal [:buzzer, "You can't aim at an Egg."], $said.last(2)
+    assert_equal 0, @pals[1].happiness
+    refute_includes $said, "You feel terrible."
+  end
+
+  def test_an_empty_party_is_told_so
+    $Trainer.party.clear
+    $answers << 1
+    use_in_field
+    assert_equal "There is no Pokémon.", $said.last
+  end
+
+  def test_only_wild_shots_count_for_the_nurse
+    $answers << 0
+    use_in_field
+    assert_equal 0, Gun.shots_fired
+    check
+    fire
+    check
+    fire
+    assert_equal 2, Gun.shots_fired
+  end
+
+  def test_the_nurse_stays_quiet_until_a_wild_pokemon_has_been_shot
+    30.times { Kernel.pbPokerus? }
+    assert_empty $said
+  end
+
+  def test_the_nurse_now_and_then_warns_about_the_maniac
+    check
+    fire
+    srand(1)
+    heals = 90
+    heals.times { Kernel.pbPokerus? }
+    lines = $said.select { |m| Gun::NURSE_LINES.include?(m) }
+    assert_operator lines.length, :>, 10
+    assert_operator lines.length, :<, 50
+    assert_equal false, Kernel.pbPokerus?
+  end
+
+  def test_the_shot_count_survives_a_save_without_the_mod
+    check
+    fire
+    copy = Marshal.load(Marshal.dump($PokemonGlobal))
+    assert_equal 1, copy.gun_shots
+    assert_equal 1, copy.instance_variable_get(:@gun_shots)
   end
 
   def test_a_soft_reset_does_not_loop
