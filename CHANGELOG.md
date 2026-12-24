@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.0 - 2026-12-24
+- Updating Reborn Tools from the title screen now restarts the game by itself instead of just closing it, in debug mode if it was started that way. If the Draft Connector has an update waiting too, you are offered it next and the game restarts once. This takes effect from the update after the one that brings it; that first update still closes the game.
+
 ## 1.5.1 - 2026-12-24
 - Fixed a "stack level too deep" crash on receiving an item when a copy of the old Candy Multiplier file was still in patch/Mods.
 
