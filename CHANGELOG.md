@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3.1 - 2026-12-24
+- Friendship moved from the INFO page (where it overlapped) to the Trainer Memo page: a "Friendship: 255" line under the memo text.
+
 ## 1.3.0 - 2026-12-24
 - Updates are now signed: the game installs only a release made by this project, so nobody else can slip in a fake one.
 - An update only ever replaces Reborn Tools' own files, never the Draft Connector's, another mod's or the game's.
