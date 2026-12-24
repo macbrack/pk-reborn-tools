@@ -20,6 +20,13 @@ module CandyMultiplier
     !items.nil? && items.include?(item)
   end
 
+  # The multiplied amount, cut to the room left in the bag (the game drops the rest of a stack
+  # without a word), but never less than the game itself would give.
+  def self.amount(item, quantity)
+    room = BAGMAXPERSLOT - $PokemonBag.pbQuantity(item)
+    [[quantity * MULTIPLIER, room].min, quantity].max
+  end
+
   # Wraps Kernel.pbReceiveItem by alias, never by prepend. An F12 soft reset runs every script
   # again in the same Ruby, and the game's randomizer takes a new alias of pbReceiveItem: it
   # would copy a prepended hook, whose super then finds the randomizer's new method, and the
@@ -29,8 +36,13 @@ module CandyMultiplier
     return if game.original_name == :candy_multiplier_pbReceiveItem # already on
 
     Kernel.singleton_class.send(:define_method, :candy_multiplier_pbReceiveItem) do |item, quantity = 1, plural = nil|
-      quantity *= MULTIPLIER if CandyMultiplier.applies?(item) && quantity >= 1
-      game.bind_call(self, item, quantity, plural)
+      boost = quantity >= 1 && CandyMultiplier.applies?(item)
+      amount = boost ? CandyMultiplier.amount(item, quantity) : quantity
+      result = game.bind_call(self, item, amount, plural)
+      if boost && amount < quantity * MULTIPLIER
+        Kernel.pbMessage(_INTL("Your Bag can't hold more than {1} {2}.", BAGMAXPERSLOT, plural || getItemName(item)))
+      end
+      result
     end
     Kernel.singleton_class.send(:alias_method, :pbReceiveItem, :candy_multiplier_pbReceiveItem)
   end
