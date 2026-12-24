@@ -9,7 +9,7 @@
 
 module PowerItems
   DEFAULT = 32
-  CHOICES = [4, 8, 16, 32, 64, 128, 192, 256].freeze
+  CHOICES = [4, 8, 16, 32, 64, 96, 128, 192, 256].freeze
   STAT = { POWERWEIGHT: 0, POWERBRACER: 1, POWERBELT: 2, POWERLENS: 3, POWERBAND: 4, POWERANKLET: 5 }.freeze
 
   def self.amount
