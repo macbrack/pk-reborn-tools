@@ -107,7 +107,7 @@ class PowerItemsTest < Minitest::Test
   end
 
   def test_choosing_ev_boost_saves_the_amount_and_answers_cancel
-    scene = PokemonBag_Scene.new(:POWERANKLET).answers(1, 7)
+    scene = PokemonBag_Scene.new(:POWERANKLET).answers(1, 8)
     answer = scene.pbShowCommands("x", ["Give", "Cancel"])
     assert_equal 2, answer
     assert_equal 256, PowerItems.amount
@@ -119,7 +119,7 @@ class PowerItemsTest < Minitest::Test
     scene = PokemonBag_Scene.new(:POWERANKLET).answers(1, -1)
     scene.pbShowCommands("x", ["Give", "Cancel"])
     assert_equal 32, PowerItems.amount
-    scene = PokemonBag_Scene.new(:POWERANKLET).answers(1, 8)
+    scene = PokemonBag_Scene.new(:POWERANKLET).answers(1, 9)
     scene.pbShowCommands("x", ["Give", "Cancel"])
     assert_equal 32, PowerItems.amount
   end
