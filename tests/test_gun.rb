@@ -87,6 +87,10 @@ class PokeBattle_Battle
   def pbOwnedByPlayer?(i); i.even?; end
   def pbCanChooseMove?(i, m, show, flags = {}); !@battlers[i].moves[m].nil?; end
   def pbAutoChooseMove(i, show = true); @struggled = i; true; end
+  attr_accessor :decision, :cantescape
+  def pbRun(i, during = false); @asked_run = true; 0; end
+  attr_reader :asked_run
+  def pbSEPlay(*); end
   attr_reader :struggled
   def pbDisplayBrief(m); @said << m; end
   def pbDisplay(m); @said << m; end
@@ -339,6 +343,36 @@ class GunTest < Minitest::Test
     @me.moves = []
     assert @battle.pbAutoChooseMove(0)
     assert_equal 0, @battle.struggled
+  end
+
+  def test_running_from_a_shot_foe_always_works_even_when_trapped
+    @me.moves = [Move.new(:TACKLE, 40, :physical)]
+    shoot
+    assert_equal 1, @battle.pbRun(0)
+    assert_equal 3, @battle.decision
+    refute @battle.asked_run   # the game's own trap and Speed checks were never consulted
+    assert_includes @battle.shown, "Got away safely!"
+  end
+
+  def test_running_from_an_unshot_foe_is_left_to_the_game
+    assert_equal 0, @battle.pbRun(0)
+    assert @battle.asked_run
+    assert_nil @battle.decision
+  end
+
+  def test_scripted_no_escape_battles_still_refuse
+    shoot
+    @battle.cantescape = true
+    assert_equal 0, @battle.pbRun(0)
+    @battle.cantescape = false
+    $game_switches[:Never_Escape] = true
+    assert_equal 0, @battle.pbRun(0)
+  end
+
+  def test_forced_run_checks_and_the_foes_own_flight_are_untouched
+    shoot
+    assert_equal 0, @battle.pbRun(0, true)
+    assert_equal 0, @battle.pbRun(1)   # the wild foe's side has no shot foe facing it
   end
 
   def test_a_soft_reset_does_not_loop

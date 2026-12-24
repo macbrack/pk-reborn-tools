@@ -8,7 +8,7 @@
 # Ball can't aim then either). The shot never knocks a Pokémon out.
 #
 # A shot Pokémon is not for hurting: the player's own Pokémon take pity and refuse any move that would damage it (see
-# Gun.harms?). The target can still attack. A shot Pokémon that is caught dies: the game says so and the Pokémon goes
+# Gun.harms?). The target can still attack, and the player can always run from it, whatever traps them. A shot Pokémon that is caught dies: the game says so and the Pokémon goes
 # neither to the party nor to a box, as if it were released (the Pokédex still counts it).
 #
 # The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun back
@@ -112,11 +112,15 @@ module Gun
         (move.move == :CURSE && user.hasType?(:GHOST))
     end
 
-    # The shot foe the player's Pokémon at `index` won't hurt, or nil.
-    def pitied(battle, index)
-      return nil unless battle.pbOwnedByPlayer?(index)
+    # The shot foe facing the battler at `index`, or nil.
+    def shot_foe(battle, index)
       user = battle.battlers[index]
       [user.pbOpposing1, user.pbOpposing2].find { |foe| !foe.isFainted? && shot?(foe.pokemon) }
+    end
+
+    # The shot foe the player's Pokémon at `index` won't hurt, or nil.
+    def pitied(battle, index)
+      battle.pbOwnedByPlayer?(index) ? shot_foe(battle, index) : nil
     end
 
     # Marked on the Pokémon itself, so it still counts if the Pokémon escapes and is caught in a later battle.
@@ -194,6 +198,19 @@ RebornHook.around('PokeBattle_Battle', :pbAutoChooseMove, :gun) do |game, index,
 
   pbDisplayPaused(_INTL("{1} can't bring itself to hurt the wounded {2}!", battlers[index].pbThis, foe.name))
   false
+end
+
+# A shot Pokémon can always be run from, however the player is trapped (Mean Look, Arena Trap, Ingrain, trapping moves)
+# and whatever the Speed roll says: the player's Pokémon won't fight it, so the battle must be able to end. The game's
+# own refusals for scripted battles (Can't escape!) still apply.
+RebornHook.around('PokeBattle_Battle', :pbRun, :gun) do |game, index, during = false|
+  next game.call(index, during) if during || @opponent || @cantescape || $game_switches[:Never_Escape] ||
+                                   Gun.pitied(self, index).nil?
+
+  pbSEPlay("escape", 100)
+  pbDisplayPaused(_INTL("Got away safely!"))
+  @decision = 3
+  1
 end
 
 # The Gun works only on encounters the game itself rolls.
