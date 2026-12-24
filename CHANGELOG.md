@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.0 - 2026-12-24
+- New "Move" in the party Item menu: send a held item to another Pokémon, swapping if it already holds one.
+
 ## 1.4.2 - 2026-12-24
 - The Gun now sits in the Bag's Key Items tab (it was filed under Medicine). It is still used from the battle Bag.
 
