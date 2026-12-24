@@ -2,7 +2,8 @@
 #
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
-#    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing.
+#    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing. It installs only a
+#    release signed by this repository's release workflow, and only ever writes the pack's own files.
 #
 # The name sorts before the pack's other files, which need it.
 
@@ -84,10 +85,29 @@ module RebornTools
   VERSION = 'dev' unless const_defined?(:VERSION, false)
   FILES = [].freeze unless const_defined?(:FILES, false)   # every file this release installed
 
-  SOURCE = 'https://github.com/macbrack/pk-reborn-tools/releases/latest/download/reborn-tools.update'
+  # The signed package (tools/build.rb, `package`). The repository's releases are public and come over HTTPS, but
+  # only a package signed by the release workflow's key is installed, so a release put up by anyone else (a leaked
+  # GitHub token, say) changes nothing. 1.0.x installs, from before signing, read reborn-tools.update instead.
+  SOURCE = 'https://github.com/macbrack/pk-reborn-tools/releases/latest/download/reborn-tools-signed.update'
+  MAGIC = 'reborn-tools-update v2'
+  # The release workflow's signing key (UPDATE_SIGNING_KEY's public half): RSA, PKCS#1 v1.5 with SHA-256. Keep the
+  # %w[...].join.hex form: tools/build.rb reads it from this text to check the secret before a release.
+  KEY_N = %w[
+    ADCF5DBE6A1FEDAB7675671E7DD54A2A021E48D34DA9E05257FC0FA151D1E9AF02C2B66AF40C40E1619BBF354165E5AD
+    85C78AD09D88CA9A584184AC129D0CDD43243D68DC423181BE3B6525CC30C0606F8B2EA4034954616EC9D6EB708DA0EF
+    4C9B7EC6488DB9F1FE54CB2D16925A68F031FF721BC27A8EFCC30DBB5C410DB5BCC7408C7EA2E8C3A9A89D21DC12BC08
+    A06B405C6139F0E7192BAABED3363030131B4C238BBC16F3B78DE6B6A5DDD2228C42AB13C55C392FF0D48768877EB0A3
+    9407780A8AE940881B39CC4C986604DDBE88D0E55C90B40F6FC932C40AA81A57ACCB22709303CECD263708EA22E2E2C5
+    7E431562BAEA440DA2A475913E02BB7DF126F28F34C8DD2B2FF9BACB4E8BF8635A6D1C7FD71644971B0F33D04764C8E1
+    B389BA032618629DA052035B6497CE05D91AF87FA63DA2014EDD93D8AC6224D41FE0C6645C9CA76E3D3A2FC68415D9B4
+    3F992B9655E688759552CC36E23F74871A06762CA01814E1C4AD2AF4260F3AA76ADFA8106DC6634416CE52E4F0020D31
+  ].join.hex
+  KEY_E = 65_537
+  DIGEST_INFO = ['3031300d060960864801650304020105000420'].pack('H*')   # SHA-256's, RFC 8017 section 9.2
   CACHE_FILE = 'reborn_tools_update.txt'     # the newest version seen, so the title screen knows at once
   CORE = 'patch/Mods/zzzz_0_reborn_tools.rb'
   SAFE_PATH = %r{\Apatch/(?:[A-Za-z0-9 _-][A-Za-z0-9 _.-]*/)*[A-Za-z0-9 _-][A-Za-z0-9 _.-]*\z}
+  NEVER = /draft_connector/i                 # the draft connector's files: fair play would never see them change
   CA_FILE = 'cacert.pem'                     # Reborn ships it next to Game.exe
   CHECK_EVERY = 120                          # map frames between looks for a quiet moment
   RED = '\\c[2]'
@@ -127,7 +147,7 @@ module RebornTools
     def look
       return if version_of(VERSION).nil?
       @thread = Thread.new do
-        found = package_version(download(SOURCE))
+        found = unpack(download(SOURCE))&.first   # only a signed release is offered
         if found
           @latest = found
           File.write(CACHE_FILE, "#{found}\n")
@@ -156,24 +176,19 @@ module RebornTools
       nil
     end
 
-    def package_version(text)
-      m = text.to_s.b.match(/\Areborn-tools-update v1\nversion (\d+\.\d+\.\d+)\n/)
-      m && m[1]
-    end
-
-    # A package (tools/build.rb, `package`): "reborn-tools-update v1", "version X", one "file <path> <size> <sha256>"
-    # line per file, a blank line, then one base64 line per file in that order. [version, [[path, bytes], ...]], or
-    # nil when anything doesn't match: it is installed whole or not at all.
+    # A package (tools/build.rb, `package`): its header (MAGIC, "version X", one "file <path> <size> <sha256>" line
+    # per file), "signature <base64>" (KEY's signature of the header), then "data <base64>" per file in the header's
+    # order. [version, [[path, bytes], ...]], or nil when anything doesn't check out: it is installed whole or not at
+    # all.
     def unpack(text)
-      require 'openssl'
-      version = package_version(text)
-      head, body = text.to_s.b.split("\n\n", 2)
-      return nil if version.nil? || body.nil?
-      want = head.force_encoding('utf-8').split("\n").drop(2).map do |line|
-        line.match(/\Afile (.+) (\d+) ([0-9a-f]{64})\z/)&.captures
-      end
-      data = body.split("\n").map { |line| line.unpack1('m') }
-      return nil if want.empty? || want.include?(nil) || want.length != data.length
+      m = text.to_s.b.match(/^signature ([A-Za-z0-9+\/=]+)\n/)
+      return nil if m.nil? || !verify(m.pre_match, m[1].unpack1('m'))
+      lines = m.pre_match.force_encoding('utf-8').split("\n")
+      return nil unless lines.shift == MAGIC
+      version = lines.shift.to_s[/\Aversion (\d+\.\d+\.\d+)\z/, 1]
+      want = lines.map { |line| line.match(/\Afile (.+) (\d+) ([0-9a-f]{64})\z/)&.captures }
+      data = m.post_match.split("\n").map { |line| line.start_with?('data ') ? line[5..].unpack1('m') : nil }
+      return nil if version.nil? || want.empty? || want.include?(nil) || data.include?(nil) || want.length != data.length
       files = want.zip(data).map do |(path, size, sum), bytes|
         return nil unless path.match?(SAFE_PATH) && bytes.bytesize == size.to_i &&
                           OpenSSL::Digest::SHA256.hexdigest(bytes) == sum
@@ -182,9 +197,28 @@ module RebornTools
       [version, files]
     end
 
+    # Whether `sig` is KEY's RSA signature of `data` (PKCS#1 v1.5, SHA-256), worked out from the key's numbers as the
+    # draft connector checks its packages, so no OpenSSL key API (which differs between Ruby versions) is needed.
+    def verify(data, sig)
+      require 'openssl'
+      k = (KEY_N.bit_length + 7) / 8
+      return false if KEY_N.zero? || sig.bytesize != k
+      s = sig.unpack1('H*').to_i(16)
+      return false if s >= KEY_N
+      t = DIGEST_INFO + OpenSSL::Digest::SHA256.digest(data)
+      s.pow(KEY_E, KEY_N).to_s(16).rjust(k * 2, '0') == "0001#{'ff' * (k - t.bytesize - 3)}00#{t.unpack1('H*')}"
+    end
+
     # What an update writes: every file, except a mod this install shipped with that the player has since deleted.
     def wanted(files)
       files.reject { |path, _| path != CORE && FILES.include?(path) && !File.exist?(path) }
+    end
+
+    # A file the update would write that isn't the pack's own: the draft connector's, or one already in the game
+    # folder that this install didn't put there (another mod's, or the game's). nil when there's none. An update
+    # only ever replaces its own files and adds new ones.
+    def foreign(files)
+      files.map(&:first).find { |path| path.match?(NEVER) || (File.exist?(path) && !FILES.include?(path)) }
     end
 
     # The new files are written beside their places, the old ones moved aside, then the new ones moved in. A failure
@@ -241,7 +275,12 @@ module RebornTools
       return say(_INTL("The update couldn't be downloaded. Check your connection and try again.")) if text.nil?
       found, files = unpack(text)
       return say(_INTL("The update didn't check out, so nothing was changed.")) if files.nil? || !newer?(found)
-      unless put(wanted(files))
+      files = wanted(files)
+      if (other = foreign(files))
+        return say(_INTL("The update would replace {1}, which Reborn Tools didn't install, so nothing was changed.",
+                         other))
+      end
+      unless put(files)
         return say(_INTL("The update couldn't be written to the game folder, so nothing was changed."))
       end
       say(_INTL("Reborn Tools is now {1}. The game will close: start it again to play.", found))

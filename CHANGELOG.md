@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.1 - 2026-12-24
+- Friendship moved from the INFO page (where it overlapped) to the Trainer Memo page: a "Friendship: 255" line under the memo text.
+
+## 1.3.0 - 2026-12-24
+- Updates are now signed: the game installs only a release made by this project, so nobody else can slip in a fake one.
+- An update only ever replaces Reborn Tools' own files, never the Draft Connector's, another mod's or the game's.
+- Draft leagues can approve every signed release at once, so updating no longer gets you flagged in fair play.
+
+## 1.2.0 - 2026-12-24
+- The summary screen's INFO page now shows each Pokémon's exact friendship (0 to 255). Eggs show nothing.
+
 ## 1.1.1 - 2026-12-24
 - EV Boost for the Power items now has a 96 choice, between 64 and 128.
 

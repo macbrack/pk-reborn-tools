@@ -10,7 +10,9 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 - `patch/`: exactly what goes in the game folder. `Mods/zzzz_0_reborn_tools.rb` holds what the mods share
   (`RebornHook`, the one way to wrap a game method, and `RebornTools`, the optional updater); each other file is one
   feature that a player can delete.
-- `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update package.
+- `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update packages: the
+  signed one the updater installs, and the unsigned one 1.0.x's updater reads (`tests/support/updater_1_0.rb`), which
+  every release keeps publishing so those installs reach a signed version.
 
 ## Rules
 1. **F12 reruns every script in the same Ruby.** Never `prepend` or alias by hand: use `RebornHook.around`. The Candy
@@ -19,6 +21,9 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 3. **Updating is never enforced** (MacLeod's rule): nothing may block play on an old version.
 4. **Never raise in hot paths**; players may keep `$DEBUG` on. Network code runs on background threads and catches
    everything, since an exception escaping a thread stops the game.
-5. The updater trusts HTTPS to this repository's releases, so the repository must stay public.
+5. The updater installs only a package signed by the release workflow (`UPDATE_SIGNING_KEY`, a repository secret;
+   its public half is `KEY_N` in the core), and writes only the pack's own files: one this install shipped or one new
+   to the game folder, never the draft connector's. The repository stays public: the games and the draft bot read its
+   releases without a token, and the bot approves each signed release for fair play by itself.
 6. Check method names against the game's `Scripts/` and `patch/Mods/` (AllGen replaces whole files there).
 7. A PR that changes `patch/` or `tools/build.rb` adds a `changes/` fragment; never edit versions.
