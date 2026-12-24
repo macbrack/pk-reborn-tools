@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.6.1 - 2026-12-24
+- After you shoot a wild Pokémon you can always run from it, even when trapped by Mean Look, Arena Trap, Shadow Tag, Ingrain or a trapping move, and without failing the Speed roll.
+
 ## 1.6.0 - 2026-12-24
 - Updating Reborn Tools from the title screen now restarts the game by itself instead of just closing it, in debug mode if it was started that way. If the Draft Connector has an update waiting too, you are offered it next and the game restarts once. This takes effect from the update after the one that brings it; that first update still closes the game.
 
