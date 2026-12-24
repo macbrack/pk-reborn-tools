@@ -29,4 +29,11 @@ class BuildTest < Minitest::Test
     assert_raises(RuntimeError) { Build.signing_key(other.public_key.to_pem) }
     Build.stub(:games_key, other.n.to_i) { assert_equal other.n, Build.signing_key(other.to_pem).n }
   end
+
+  # The release reads the key the games check from the core's text: it must be the one the core loads.
+  def test_the_release_reads_the_key_the_core_checks
+    load_core
+    assert_operator RebornTools::KEY_N.bit_length, :>=, 3072
+    assert_equal RebornTools::KEY_N, Build.games_key
+  end
 end
