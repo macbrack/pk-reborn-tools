@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.0 - 2026-12-26
+- The Magnetic Lure now pulls in Pokémon you've drafted first (uncaught ones before caught ones) when a draft is linked through the draft connector. Without a draft it works as before.
+
 ## 1.7.1 - 2026-12-24
 - The Gun's Bag description is now just "Go ahead. Try it."
 
