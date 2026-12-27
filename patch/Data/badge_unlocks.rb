@@ -1461,7 +1461,7 @@
         [39, "Head to Big Top.", "Big Top", nil, [[357, 36]], true],
       ], nil],
       [:switch, 479, "Episode 15: Never After", 1, [
-        [0, "Head to Devon Corp? (renovated).", "Devon Corp? (renovated)", nil, [[765, 99]], true],
+        [0, "Leave the Big Top.", "Big Top", nil, [[357, 2], [357, 37]], false],
       ], nil],
       [:variable, 339, "Episode 16: A City, Reborn", 48, [
         [0, "Talk to Ame in Grand Hall.", "Grand Hall", nil, [[38, 54]], false],
@@ -1497,12 +1497,9 @@
         [50, "Talk to people in several places, starting with Lower Peridot Ward.", "Lower Peridot Ward", nil, [[570, 2], [594, 5], [53, 10], [520, 88], [524, 80], [527, 76], [528, 33], [530, 94], [531, 3], [535, 4], [117, 62], [543, 42], [548, 17], [551, 18], [559, 16]], false],
         [55, "Talk to Adrienn in Coral Gym (renovated).", "Coral Gym (renovated)", nil, [[613, 5]], false],
       ], nil],
-      [:switch, 875, "Episode 17: Rust Thicker Than Water", 1, [
-        [0, "Head to 2R400 Scrap.", "2R400 Scrap", nil, [[666, 27], [666, 28], [666, 29]], false],
-      ], "Take the train from Lower Peridot Ward to the Tourmaline Desert, then head north to the scrapyard."],
       [:switch, 874, "Episode 17: Rust Thicker Than Water", 1, [
         [0, "Head to Once Upon a Somewhere.", "Once Upon a Somewhere", nil, [[696, 100], [696, 101]], false],
-      ], nil],
+      ], "Take the desert train from Lower Peridot Ward, then the northwest train car into the 1R253 Scrapyard and on through Train Town."],
       [:variable, 381, "Episode 17: Rust Thicker Than Water", 21, [
         [0, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 20], [698, 21], [698, 22]], false],
         [1, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 23]], true],

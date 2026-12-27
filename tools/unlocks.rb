@@ -700,8 +700,23 @@ module Unlocks
         listed << id if kind == :switch
         fixed = row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i
         found = tracker(kind, id, row['Episode'].to_i, fixed, row['Beyond'].to_s.strip == 'yes')
-        found && found << Unlocks.blank(row['Note'])
+        note = Unlocks.blank(row['Note'])
+        note = nil if found && at(found, row['At'], note)
+        found && found << note
       end
+    end
+
+    # `At` ("357:2 357:37") puts a switch's step on other events, saying the note: where the player goes when what
+    # turns it on is a scene they can't walk to (Episode 15 ends in a cutscene played on leaving the Big Top).
+    def at(tracker, cell, note)
+      spots = cell.to_s.split.map { |spot| spot.split(':').map(&:to_i) }
+      return false if spots.empty?
+      @problems << "story.csv: #{tracker[1]}: At needs a Note to say what to do there" unless note
+      bad = spots.reject { |map, event| @game.maps[map]&.any? { |eid, _| eid == event } }
+      @problems << "story.csv: #{tracker[1]}: no event #{bad.map { |s| s.join(':') }.join(', ')}" unless bad.empty?
+      place = map_label(spots[0][0])
+      tracker[4] = [[0, note, place, nil, spots, false]]
+      true
     end
 
     # Maps the story can move on in: any not marked removed or unused. A region's root counts here (the post-game

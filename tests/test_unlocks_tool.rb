@@ -297,6 +297,17 @@ class UnlocksToolTest < Minitest::Test
     assert_equal ['story.csv: switch 31 is turned off again on map 4'], b.problems   # listed, so 56 may follow it
   end
 
+  # A step put on other events (a scene the player can't walk to) says the row's note there.
+  def test_at_moves_a_step_to_the_events_the_player_can_reach
+    b = story_builder
+    tracker = b.send(:tracker, :switch, 30, 1)
+    assert b.send(:at, tracker, '7:1 7:2', 'Leave the Big Top.')
+    assert_equal [[0, 'Leave the Big Top.', 'Tanzan Depths', nil, [[7, 1], [7, 2]], false]], tracker[4]
+    refute b.send(:at, tracker, '', 'Anything')
+    b.send(:at, tracker, '7:9', nil)
+    assert_equal ['story.csv: 30: At needs a Note to say what to do there', 'story.csv: 30: no event 7:9'], b.problems
+  end
+
   def test_a_heading_is_the_places_own_or_the_one_unambiguous_one
     b = story_builder
     headings = ['Grand Hall Trainers 6', 'Reshiram Route: Fiore Gym', 'Zekrom Route: Fiore Gym', 'Lapis Ward Orphanage',
