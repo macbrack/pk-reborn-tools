@@ -33,10 +33,15 @@ class UnlocksToolTest < Minitest::Test
   end
 
   def walkthrough(files)
-    Dir.mktmpdir do |dir|
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, 'LICENSE'), 'MIT Non-AI Amendment License')
+      dir = File.join(root, 'src/_raw/reborn')
+      FileUtils.mkdir_p(dir)
       names = (1..19).map { |n| format('main_ep_%02d.md', n) } + (1..9).map { |n| format('post_ep_%02d.md', n) }
       names.each { |n| File.write(File.join(dir, n), files[n] || '') }
-      yield Unlocks::Walkthrough.new(dir)
+      walk = Unlocks::Walkthrough.new(dir)
+      assert_equal 'MIT Non-AI Amendment License', walk.license   # its notice goes in the built file
+      yield walk
     end
   end
 

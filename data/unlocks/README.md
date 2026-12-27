@@ -23,6 +23,10 @@ never copied into this repo.
 Hand-kept fixes, each a row the tool can't work out:
 - `names.csv`: a sheet's spelling and the game's key for it (Stomping Tantrum is STOMPINGTANTRUM, "Stomp Tantrum" in
   the game).
+- `place_names.csv`: a guide's place name and the game's map name(s) it means: typos ("Obisida Ward"), cells that
+  name two places ("Beryl Ward/Cemetery"), map numbers ("New World 837"), and `-` for a sheet row that is no place.
+  The tool already reads "X Renovated" and "Neo X" as the rebuilt city's maps and "New World - X" as the New World's,
+  and refuses to build while an area isn't a map or a place is spelt two ways.
 - `places.csv`: maps no location sheet names, with the section they open in; `Under=yes` makes it the earliest for
   every map under it (the renovated city reuses the old maps' names).
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).

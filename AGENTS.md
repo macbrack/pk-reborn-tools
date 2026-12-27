@@ -17,7 +17,7 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 - `tools/unlocks.rb`: builds the Unlocks screen's lists (`patch/Data/badge_unlocks.rb`, never edited by hand) from the
   guide sheets in `data/unlocks/` (not shipped; its README names them), BIGJRA's walkthrough and the game folder with
   AllGen. It fails on any contradiction between a sheet and the game; fix the export or `data/unlocks/names.csv`,
-  `places.csv`, `item_places.csv`, never the output.
+  `place_names.csv`, `places.csv`, `item_places.csv`, never the output.
 
 ## Rules
 1. **F12 reruns every script in the same Ruby.** Never `prepend` or alias by hand: use `RebornHook.around`. The Candy

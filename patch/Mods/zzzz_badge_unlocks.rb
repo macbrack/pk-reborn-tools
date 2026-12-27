@@ -18,8 +18,9 @@ module BadgeUnlocks
            [:item, "Items"], [:shop, "Shops"], [:floor, "Department Store"], [:mining, "Mining spots"]].freeze
 
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
-  # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked); `next` the next badge.
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, keyword_init: true)
+  # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
+  # is); `next` the next badge; `tutor` where a tutor move is taught.
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, keyword_init: true)
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
 
   class << self
@@ -77,6 +78,7 @@ module BadgeUnlocks
         row = row_for(entry)
         rows[entry.kind] << row if row
       end
+      rows[:tutor] = tutors(rows[:tutor])
       if group.is_a?(Integer)
         rows[:field].concat(field_moves(group))
         cap = level_cap(group)
@@ -116,7 +118,8 @@ module BadgeUnlocks
       when :tutor
         return nil unless $cache.moves[entry.key]
         known = $Trainer && $Trainer.tutorlist ? $Trainer.tutorlist.include?(entry.key) : false
-        Row.new(text: getMoveName(entry.key), detail: lines(entry, known ? _INTL("Already unlocked") : nil), done: known)
+        detail = [entry.note, after_line(entry), known ? _INTL("Already unlocked") : nil].compact
+        Row.new(text: getMoveName(entry.key), detail: detail, done: known, tutor: entry.place)
       when :item
         return nil unless item(entry.key)
         Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key))
@@ -130,8 +133,16 @@ module BadgeUnlocks
       end
     end
 
-    def lines(entry, extra = nil)
-      [entry.place, entry.note, after_line(entry), extra].compact
+    def lines(entry)
+      [entry.place, entry.note, after_line(entry)].compact
+    end
+
+    # Move tutors as the player meets them: one line per tutor, which opens the moves it teaches.
+    def tutors(moves)
+      moves.group_by(&:tutor).map do |tutor, list|
+        Row.new(text: tutor || _INTL("Move tutor"), detail: [_INTL("Teaches {1}", list.map(&:text).join(", "))], goods: list,
+                done: list.all?(&:done))
+      end
     end
 
     def after_line(entry)
@@ -309,7 +320,9 @@ class Scene_BadgeUnlocks
     small << [_INTL("More below"), Graphics.width / 2, MORE_Y, 2, GOLD, SHADOW] if view.top + LINES < view.rows.size
     row = view.rows[view.index]
     lines = row.detail.dup
-    lines.unshift(_INTL("You have this")) if row.done && !row.detail.include?(_INTL("Already unlocked"))
+    if row.done && !row.detail.include?(_INTL("Already unlocked"))
+      lines.unshift(row.goods ? _INTL("All unlocked") : _INTL("You have this"))
+    end
     wrapped = lines.flat_map { |line| wrap(bitmap, line, Graphics.width - 40) }
     wrapped.first(DETAIL_LINES).each_with_index { |line, i| small << [line, 20, DETAIL_Y + i * 22, 0, WHITE, SHADOW] }
     pbDrawTextPositions(bitmap, small)

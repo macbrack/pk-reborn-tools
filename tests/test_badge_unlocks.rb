@@ -102,8 +102,12 @@ class BadgeUnlocksTest < Minitest::Test
                   "Mining spots"], BadgeUnlocks.categories(1).map(&:first)
     tm = category(1, "TMs").first
     assert_equal ["TM57 Charge Beam", ["Julia's gym"], true], [tm.text, tm.detail, tm.done]
-    assert_equal [["Snore", false], ["Bind", true]], category(1, "Move tutors").map { |r| [r.text, r.done] }
-    assert_includes category(1, "Move tutors").last.detail, "Already unlocked"
+    tutor = category(1, "Move tutors").first
+    assert_equal ["OTS Move Tutor 1", ["Teaches Snore, Bind"], false], [tutor.text, tutor.detail, tutor.done]
+    assert_equal [["Snore", false, ["$500"]], ["Bind", true, ["$500", "Already unlocked"]]],
+                 tutor.goods.map { |r| [r.text, r.done, r.detail] }
+    $Trainer.tutorlist << :SNORE
+    assert category(1, "Move tutors").first.done
     assert_equal ["Cut"], category(1, "Field moves").map(&:text)
     assert_equal ["Lv. 25"], category(1, "Level cap").map(&:text)
     assert_equal ["The Magma Gang Route", "Comes after Corey"], category(1, "Items").first.detail
@@ -124,6 +128,7 @@ class BadgeUnlocksTest < Minitest::Test
 
   def test_search_finds_names_places_and_stock_only_in_the_badges_shown
     assert_equal ["Onyx Arcade"], BadgeUnlocks.search("snover").map(&:text)
+    assert_equal ["OTS Move Tutor 1"], BadgeUnlocks.search("snore").map(&:text)   # a move: its tutor
     found = BadgeUnlocks.search("FIRE stone")
     assert_equal ["Fire Stone", "Onyx Arcade"], found.map(&:text)
     assert_equal "1: Volt Badge (Julia) · Items", found.first.detail.first
@@ -150,6 +155,13 @@ class BadgeUnlocksTest < Minitest::Test
     kinds = BadgeUnlocks::KINDS.map(&:first)
     assert_empty data[:entries].reject { |e| kinds.include?(e.kind) }
     assert_includes data[:entries].map(&:after).uniq, "post-game"
+    # Each place spelt one way, so reading and search don't split it.
+    names = data[:entries].flat_map { |e| [e.place, (e.key if %i[area mining shop].include?(e.kind))] }.compact.uniq
+    split = names.group_by { |n| n.downcase.gsub(/[^a-z0-9]/, "") }.values.select { |v| v.size > 1 }
+    assert_empty split
+    # One mining line per place and badge.
+    mining = data[:entries].select { |e| e.kind == :mining }.map { |e| [e.key, e.badges, e.after] }
+    assert_equal mining.uniq, mining
   end
 
   def test_the_pokegear_has_an_unlocks_button

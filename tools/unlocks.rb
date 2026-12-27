@@ -26,7 +26,8 @@ module Unlocks
               Alloy Torrent Geode Treasure].freeze   # LEADERS' badges, in the same order
   # Corey and Kiki give no badge, so their sections share a count with the leader after them, who says so.
   AFTER = { 'corey' => [2, nil], 'shelly' => [2, 'after Corey'], 'kiki' => [4, nil], 'aya' => [4, 'after Kiki'] }.freeze
-  FLOOR = /\s+(?:B?\d+F|Penthouse|Basement|Rooftop|Roof)\z/i
+  FLOOR_NAME = '(?:B?\d+F|Penthouse|Basement|Rooftop|Roof)'
+  FLOOR = /\s+#{FLOOR_NAME}\z/i
 
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
 
@@ -201,9 +202,13 @@ module Unlocks
     Find = Struct.new(:badges, :after, :place, :text)
     Stall = Struct.new(:badges, :after, :place, :label, :goods)   # goods: [name, price or nil]
 
-    attr_reader :finds, :shops, :tutors
+    attr_reader :finds, :shops, :tutors, :license
 
     def initialize(dir)
+      root = File.expand_path('../../..', dir)   # src/_raw/reborn of the checkout
+      license = File.join(root, 'LICENSE')
+      raise "no LICENSE at the walkthrough checkout's root (#{root}): its notice goes in the built file" unless File.exist?(license)
+      @license = File.read(license, encoding: 'utf-8')
       @finds = []
       @shops = []
       @tutors = []
@@ -252,6 +257,10 @@ module Unlocks
       @notes = []      # what the game added or couldn't place
       @unplaced = {}   # maps with something to list that no sheet places
       @where = place_table
+      # A guide's spelling -> the right one(s): "-" leaves a sheet's non-place out, "A; B" is two places.
+      @spelling = Unlocks.rows('place_names.csv').to_h do |row|
+        [Unlocks.norm(row['Guide']), row['Game'].strip == '-' ? [] : row['Game'].split(';').map(&:strip)]
+      end
       @fixed = Unlocks.rows('item_places.csv').to_h do |row|
         key = @game.item(row['Item'])
         sec = Unlocks.section(row['Before Gym'])
@@ -271,6 +280,7 @@ module Unlocks
       shops
       floors
       mining
+      one_spelling
       @entries.sort_by! { |e| [e.badges, KINDS.index(e.kind), e.after.to_s, e.place.to_s, e.key.to_s] }
       self
     end
@@ -279,8 +289,17 @@ module Unlocks
 
     private
 
-    def add(*fields)
-      @entries << Entry.new(*fields)
+    def add(badges, kind, key, where, *rest)
+      @entries << Entry.new(badges, kind, key, kind == :area ? where : place(where), *rest)
+    end
+
+    # Each place spelt one way across every list, so reading and search don't split it ("Onyx Trainer's School" and
+    # "Onyx Trainers' School"): a second spelling fails the build, to be mended in place_names.csv.
+    def one_spelling
+      names = @entries.flat_map { |e| [e.place, (e.key if %i[area mining shop].include?(e.kind))] }.compact
+      names.uniq.group_by { |n| Unlocks.norm(n) }.each_value do |spellings|
+        @problems << "places spelt more than one way (add to place_names.csv): #{spellings.join(' / ')}" if spellings.size > 1
+      end
     end
 
     # Location name -> [badges, after]: the first section any location sheet lists it in, then places.csv.
@@ -329,19 +348,60 @@ module Unlocks
       found.min_by { |b, after, id| [b, after.to_s, id] }
     end
 
+    # The location sheets' cells as the game's map names: a cell can hold several places ("Citrine Mountain 1F, 3F",
+    # "Upper Route 4, Agate City"), the renovated city's maps are "X Renovated" or "Neo X", the New World's and Glitch
+    # City's are "New World - X", and place_names.csv mends the rest. A name that still isn't a map fails the build.
     def areas
       firsts = {}
       Unlocks.rows('locations.csv').each do |row|
         sec = Unlocks.section(row['Before Gym'])
-        name = row['Location'].strip.sub(FLOOR, '')
-        next unless sec && !name.match?(/\Anot catchable\z/i)
-        firsts[name] = sec if firsts[name].nil? || (sec <=> firsts[name]) == -1
+        next unless sec
+        row['Location'].split(/\s*,\s*/).each do |part|
+          next if part.match?(/\A#{FLOOR_NAME}\z/i)   # "1F, 3F": the floors of the place before
+          area_names(part.strip.sub(FLOOR, '')).each do |name|
+            key = Unlocks.norm(name)
+            firsts[key] = [name, sec] if firsts[key].nil? || (sec <=> firsts[key][1]) == -1
+          end
+        end
       end
-      known = @game.maps.keys.map { |id| Unlocks.norm(@game.map_name(id).sub(FLOOR, '')) }.to_h { |n| [n, true] }
-      firsts.each do |name, (badges, after)|
-        @notes << "area not a map name in the game: #{name}" unless known[Unlocks.norm(name)]
-        add(badges, :area, name, nil, nil, nil, after)
+      firsts.each_value { |name, (badges, after)| add(badges, :area, name, nil, nil, nil, after) }
+    end
+
+    def area_names(cell)
+      fixed = @spelling[Unlocks.norm(cell)]
+      return fixed.flat_map { |name| area_names(name) } if fixed
+      name = map_spelling(cell)
+      @problems << "locations.csv: #{cell} is no map in the game: add it to place_names.csv" unless name
+      name ? [name] : []
+    end
+
+    # A place as the lists spell it: the game's map name ("X (renovated)", "New World: X" for the rebuilt city's and the
+    # New World's maps), or nil when it's none.
+    def map_spelling(name)
+      if (base = name[/\A(.+?) Renovated\z/, 1] || name[/\ANeo (.+)\z/, 1]) && map_named(base)
+        return "#{map_named(base)} (renovated)"
       end
+      if (region, part = name.match(/\A(New World|Glitch City) - (.+)\z/)&.captures) && map_named(region)
+        return "#{map_named(region)}: #{part}"
+      end
+      map_named(name)
+    end
+
+    # The game's own spelling of a map name, floors aside, or nil.
+    def map_named(name)
+      @map_names ||= @game.maps.keys.each_with_object({}) do |id, names|
+        plain = @game.map_name(id).sub(FLOOR, '')
+        names[Unlocks.norm(plain)] ||= plain
+      end
+      @map_names[Unlocks.norm(name)]
+    end
+
+    # A guide's place name with place_names.csv's spelling (one place only; for labels, not areas).
+    def place(text)
+      return nil unless text
+      fixed = @spelling[Unlocks.norm(text)]
+      text = fixed.first if fixed && fixed.size == 1
+      map_spelling(text) || text
     end
 
     def tms
@@ -566,24 +626,27 @@ module Unlocks
       end
     end
 
+    # Mining spots per place and badge: a place's maps (Tanzan Depths has six) make one line with their spots added up.
     def mining
+      spots = Hash.new(0)
       live_maps.each do |id, events|
-        spots = events.count { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }
-        next if spots.zero?
+        count = events.count { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }
+        next if count.zero?
         sec = map_section(id)
         unless sec
-          @notes << "mining spots on an unplaced map: #{@game.map_name(id)} (#{spots})"
+          @notes << "mining spots on an unplaced map: #{@game.map_name(id)} (#{count})"
           next
         end
-        add(sec[0], :mining, @game.map_name(id), nil, nil, spots, sec[1])
+        spots[[@game.map_name(id).sub(FLOOR, ''), *sec]] += count
       end
+      spots.each { |(name, badges, after), count| add(badges, :mining, name, nil, nil, count, after) }
       @unplaced.each_key { |id| @notes << "map not placed (add it to places.csv): #{id} #{@game.map_name(id)}" }
     end
   end
 
   # The shipped file: plain Ruby the mod evaluates when the screen first opens. The badges' names go with the lists, so
   # the screen names them as this tool counts them.
-  def write(entries, path)
+  def write(entries, path, license)
     lines = entries.map do |e|
       "    [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
         "#{e.extra.inspect}, #{e.after.inspect}],"
@@ -593,7 +656,10 @@ module Unlocks
       # The Unlocks screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
       # data/unlocks/, BIGJRA's walkthrough and the game's own files. Don't edit by hand: run the tool again.
       # Shops, item places and some tutors come from BIGJRA's Reborn walkthrough (github.com/BIGJRA/bigjra.github.io),
-      # Copyright (c) 2026 BIGJRA, MIT Non-AI Amendment License.
+      # under its licence:
+      #
+      #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
+      #
       # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
@@ -610,13 +676,14 @@ module Unlocks
     dir = argv[0] or abort usage
     walk = option.call('--walkthrough') or abort usage
     out = option.call('--out') || OUT
-    builder = Builder.new(Game.new(dir), Walkthrough.new(walk)).build
+    walkthrough = Walkthrough.new(walk)
+    builder = Builder.new(Game.new(dir), walkthrough).build
     builder.notes.uniq.each { |n| puts "note: #{n}" }
     builder.problems.uniq.each { |p| puts "PROBLEM: #{p}" }
     counts = builder.entries.group_by(&:kind).transform_values(&:size)
     puts "unlocks: #{builder.entries.size} entries #{counts}"
     abort "unlocks: #{builder.problems.uniq.size} problem(s): nothing written" unless builder.problems.empty?
-    write(builder.entries, out)
+    write(builder.entries, out, walkthrough.license)
     puts "unlocks: wrote #{out}"
   end
 end
