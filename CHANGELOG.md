@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.20.1 - 2026-12-27
+- The Guide's Pokégear button has a new icon: an open book in the style of the game's own icons.
+
 ## 1.20.0 - 2026-12-27
 - Guide: a **Trades** list under each badge shows the in-game trades it opens up: who trades, the Pokémon they want, the one they give (or the ones it can be, and whether it comes as an Egg) and where. Trades also show in All current and search.
 
