@@ -581,20 +581,24 @@ module Unlocks
     end
   end
 
-  # The shipped file: plain Ruby the mod evaluates when the screen first opens.
+  # The shipped file: plain Ruby the mod evaluates when the screen first opens. The badges' names go with the lists, so
+  # the screen names them as this tool counts them.
   def write(entries, path)
     lines = entries.map do |e|
-      "  [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
+      "    [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
         "#{e.extra.inspect}, #{e.after.inspect}],"
     end
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, <<~RUBY)
       # The Unlocks screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
-      # data/unlocks/ and the game's own files. Don't edit by hand: change the sheets' exports and run the tool again.
-      # Each entry: [badges, kind, key, place, note, extra, after].
-      [
+      # data/unlocks/, BIGJRA's walkthrough and the game's own files. Don't edit by hand: run the tool again.
+      # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after].
+      {
+        badges: #{BADGES.zip(LEADERS).inspect},
+        entries: [
       #{lines.join("\n")}
-      ]
+        ]
+      }
     RUBY
   end
 

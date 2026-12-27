@@ -2,7 +2,7 @@
 #
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
 #  - RebornDraft: the draft connector's roster, for mods that favour or mark drafted Pokémon.
-#  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and room for all of them on screen.
+#  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and the two columns every button sits in.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
 #    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing. It installs only a
 #    release signed by this repository's release workflow, and only ever writes the pack's own files.
@@ -107,12 +107,16 @@ module RebornDraft
 end
 
 # The pack's Pokégear buttons. A mod adds one with RebornPokegear.add; the core owns the hooks on the game's Pokégear
-# (Scripts/Pokegear.rb, replaced by AllGen's patch/Mods/RebornPokegear.rb), so every button goes in one way and a
-# full Pokégear still fits: the game spaces its buttons for at most eight.
+# (Scripts/Pokegear.rb, replaced by AllGen's patch/Mods/RebornPokegear.rb), so every button goes in one way. The core
+# also lays every button, the game's and the pack's, out in two columns: one column of the game's buttons stops
+# fitting on screen at nine. Down and Up run down a column and on into the next, as the game's menu moves; Left and
+# Right cross between the columns.
 module RebornPokegear
   BUTTON_HEIGHT = 52   # one half of Graphics/Pictures/Pokegear/pokegearButton
-  MOST_BUTTONS = 8     # the game's own spacing still fits this many on screen
-  STEP = 44            # AllGen's gap between buttons, never widened
+  WIDTH = 240          # a button in a column: the game's 276-wide art with some of its plain middle cut out
+  CAP = 16             # kept whole at the art's right end: its cut corner (the cut sits right of the longest label)
+  GAP = 8              # between the columns
+  STEP = 60            # the most room a row takes; less when there are many rows
 
   @apps ||= {}       # tag => [label, shown, open], in load order; a mod loaded again replaces its own
   @count = 0         # buttons on the Pokégear being opened
@@ -129,12 +133,34 @@ module RebornPokegear
       @apps.values.select { |_, shown, _| shown.call }
     end
 
-    # The y of button `index`: the game's own, unless there are more buttons than its spacing fits.
-    def fit_y(index, y)
-      return y if @count <= MOST_BUTTONS
+    def rows
+      [(@count + 1) / 2, 1].max
+    end
+
+    # Button `index`'s [x, y]: the left column fills first, both columns centred on screen.
+    def place(index)
+      column, row = index.divmod(rows)
       room = Graphics.height - BUTTON_HEIGHT
-      step = [room / (@count - 1), STEP].min
-      (room - step * (@count - 1)) / 2 + index * step
+      step = rows > 1 ? [room / (rows - 1), STEP].min : 0
+      left = (Graphics.width - 2 * WIDTH - GAP) / 2
+      [left + column * (WIDTH + GAP), (room - step * (rows - 1)) / 2 + row * step]
+    end
+
+    # The button beside `index` (`side` -1 left, 1 right), or nil. The right column's last row can be empty: Right
+    # from beside it goes to the right column's last button.
+    def across(index, side)
+      to = index + side * rows
+      to = @count - 1 if side > 0 && to >= @count && index < rows && @count > rows
+      to if to >= 0 && to < @count && to != index
+    end
+
+    # The narrow art for a button whose full-width art the game has just drawn (text and icon sit left of the cut).
+    def narrow(full, into)
+      into ||= Bitmap.new(WIDTH, full.height)
+      into.clear
+      into.blt(0, 0, full, Rect.new(0, 0, WIDTH - CAP, full.height))
+      into.blt(WIDTH - CAP, 0, full, Rect.new(full.width - CAP, 0, CAP, full.height))
+      into
     end
   end
 end
@@ -157,8 +183,32 @@ RebornHook.around('Scene_Pokegear', :checkChoice, :pokegear) do |game|
   open.call(index)
 end
 
-RebornHook.around('PokegearButton', :initialize, :pokegear) do |game, x, y, name = "", index = 0, *rest|
-  game.call(x, RebornPokegear.fit_y(index, y), name, index, *rest)
+RebornHook.around('Scene_Pokegear', :update_command, :pokegear) do |game|
+  window = @sprites["command_window"]
+  side = if Input.trigger?(Input::RIGHT) then 1
+         elsif Input.trigger?(Input::LEFT) then -1
+         end
+  to = side && RebornPokegear.across(window.index, side)
+  next game.call unless to
+  pbPlayCursorSE()
+  window.index = to
+end
+
+RebornHook.around('PokegearButton', :initialize, :pokegear) do |game, _x, _y, name = "", index = 0, *rest|
+  game.call(*RebornPokegear.place(index), name, index, *rest)
+end
+
+# The game draws on its full-width bitmap (@contents) as ever; the sprite shows the narrow copy.
+RebornHook.around('PokegearButton', :refresh, :pokegear) do |game|
+  self.bitmap = @contents
+  game.call
+  @reborn_narrow = RebornPokegear.narrow(@contents, @reborn_narrow)
+  self.bitmap = @reborn_narrow
+end
+
+RebornHook.around('PokegearButton', :dispose, :pokegear) do |game|
+  @reborn_narrow&.dispose
+  game.call
 end
 
 module RebornTools

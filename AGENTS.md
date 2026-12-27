@@ -9,11 +9,15 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 ## Layout
 - `patch/`: exactly what goes in the game folder. `Mods/zzzz_0_reborn_tools.rb` holds what the mods share
   (`RebornHook`, the one way to wrap a game method; `RebornPokegear`, the one way to add a Pokégear button, which
-  also keeps a full Pokégear on screen; and `RebornTools`, the optional updater); each other file is one
+  also lays the whole Pokégear out in two columns; and `RebornTools`, the optional updater); each other file is one
   feature that a player can delete.
 - `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update packages: the
   signed one the updater installs, and the unsigned one 1.0.x's updater reads (`tests/support/updater_1_0.rb`), which
   every release keeps publishing so those installs reach a signed version.
+- `tools/unlocks.rb`: builds the Unlocks screen's lists (`patch/Data/badge_unlocks.rb`, never edited by hand) from the
+  guide sheets in `data/unlocks/` (not shipped; its README names them), BIGJRA's walkthrough and the game folder with
+  AllGen. It fails on any contradiction between a sheet and the game; fix the export or `data/unlocks/names.csv`,
+  `places.csv`, `item_places.csv`, never the output.
 
 ## Rules
 1. **F12 reruns every script in the same Ruby.** Never `prepend` or alias by hand: use `RebornHook.around`. The Candy
