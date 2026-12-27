@@ -42,7 +42,7 @@ module BadgeUnlocks
     # The step a quest's trackers say the save is on, as [episode, step, note], or nil once it's done. The quest is at its
     # furthest tracker the save has started (a switch on, a variable above 0); when that one is done, at the next one's
     # first step. A tracker is done at its done value, or past it unless it has steps there (an errand the game runs
-    # above it first). A step is [from value, what to do, place, walkthrough heading, spots, near].
+    # above it first). A step is [from value, what to do, place, walkthrough heading, spots, near, arrow needle].
     def quest_step(trackers)
       index = trackers.rindex { |tracker| flag(tracker) > 0 } || 0
       tracker = trackers[index]
@@ -56,15 +56,21 @@ module BadgeUnlocks
       [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first, tracker[5]]
     end
 
-    # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there.
+    # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there. The main story
+    # always has one; a side quest only once it's started and until it's done, so none is given away. A tally (the
+    # Department Store stickers) says how many of how many instead of a place.
     def quest_rows
-      data[:quests].map do |name, trackers|
+      data[:quests].filter_map do |name, trackers, side|
         episode, step, note = quest_step(trackers)
+        next if side && (step.nil? || trackers.all? { |tracker| flag(tracker) <= 0 })
         next Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
-        _from, todo, place, heading, spots, near = step
+        _from, todo, place, heading, spots, near, needle = step
+        tally = trackers.find { |tracker| tracker[6] }
+        text = tally ? _INTL("{1}: {2} of {3}", name, flag(tally), tally[3]) : _INTL("{1}: {2}", name, place)
         detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
-        Row.new(text: _INTL("{1}: {2}", name, place), detail: detail, next: true,
-                way: { name: todo, spots: spots, near: near, done: -> { quest_step(trackers)[1] != step } })
+        Row.new(text: text, detail: detail, next: true,
+                way: { name: tally ? name : todo, spots: spots, needle: needle, near: near,
+                       done: -> { quest_step(trackers) != [episode, step, note] } })
       end
     end
 

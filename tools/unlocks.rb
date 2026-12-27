@@ -191,9 +191,10 @@ module Unlocks
     # A page that moves a switch or variable on: turns a switch on (Control Switches), or sets a variable to a number or
     # adds a number to it (Control Variables, Set or Add, Constant). `range` is the values of that variable it runs at,
     # as far as the page's condition and the Conditional Branches around it say ([low, high or nil], nil when they say
-    # nothing); `gates` the switches the page needs.
+    # nothing); `gates` the switches the page needs; `once` that it sits in a branch on the event's own self switch being
+    # off, so it runs once while the page stays (the Department Store elevator counts the Membership Card that way).
     Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :person, :speaker, :needs, :adds, :range,
-                        :gates, :page)
+                        :gates, :page, :once)
 
     def read_setters(map, eid, event)
       pages[[map, eid]] = (event.pages || []).map do |page|
@@ -210,14 +211,14 @@ module Unlocks
           branches.pop while branches.any? && branches.last[0] >= command.indent
           first, last, how, *rest = command.parameters
           case command.code
-          when 111 then branches << [command.indent, branch(command.parameters)]
-          when 411 then branches << [command.indent, nil]
+          when 111 then branches << [command.indent, branch(command.parameters), first == 2 && how == 1]
+          when 411 then branches << [command.indent, nil, false]
           when 121
-            (first..last).each { |sw| how == 0 ? found << [:switch, sw, 1, false, nil] : turned_off[sw] << map }
+            (first..last).each { |sw| how == 0 ? found << [:switch, sw, 1, false, nil, branches.any? { |b| b[2] }] : turned_off[sw] << map }
           when 122
             next unless rest[0] == 0 && how <= 1
             (first..last).each do |var|
-              found << [:variable, var, rest[1], how == 1, value_range(var, needs, branches)]
+              found << [:variable, var, rest[1], how == 1, value_range(var, needs, branches), branches.any? { |b| b[2] }]
             end
           end
         end
@@ -226,9 +227,9 @@ module Unlocks
         hidden = graphic.character_name.to_s.empty? && graphic.tile_id.to_i.zero?
         person = graphic.character_name.to_s.start_with?('trchar')   # Reborn's people; the rest are things
         gates = [cond.switch1_valid && cond.switch1_id, cond.switch2_valid && cond.switch2_id].select { |g| g }
-        found.uniq.each do |kind, id, value, adds, range|
+        found.uniq.each do |kind, id, value, adds, range, once|
           @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, person, speaker(page.list), needs,
-                                 adds, range, gates, index)
+                                 adds, range, gates, index, once)
         end
       end
     end
@@ -395,7 +396,7 @@ module Unlocks
       mining
       locate
       one_spelling
-      @quests = [['Main story', story]]
+      @quests = [['Main story', story, false]] + side_quests
       @entries.sort_by! { |e| [e.badges, KINDS.index(e.kind), e.after.to_s, e.place.to_s, e.key.to_s] }
       self
     end
@@ -694,21 +695,61 @@ module Unlocks
     def story
       listed = []
       Unlocks.rows('story.csv').filter_map do |row|
-        kind = row['Kind'].strip.to_sym
-        id = row['Id'].to_i
-        name = @game.flag_name(kind, id)
-        unless name == row['Name']
-          @problems << "story.csv: #{kind} #{id} is #{name.inspect} in the game, not #{row['Name'].inspect}"
-          next
-        end
+        kind, id, fixed = flag_row('story.csv', row)
+        next unless kind
         story_order(kind, id, listed)
         listed << id if kind == :switch
-        fixed = row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i
         found = tracker(kind, id, row['Episode'].to_i, fixed, row['Beyond'].to_s.strip == 'yes')
         note = Unlocks.blank(row['Note'])
         note = nil if found && at(found, row['At'], note)
         found && found << note
       end
+    end
+
+    # Side quests (data/unlocks/quests.csv), each [name, trackers, true] with trackers as the story's, built the same
+    # way from the game's own variable for it: the Guide shows one only while it's under way. A Count quest is a tally
+    # of one-off gifts instead, its tracker marked with a last `true`.
+    def side_quests
+      Unlocks.rows('quests.csv').group_by { |row| row['Quest'] }.filter_map do |name, rows|
+        trackers = rows.filter_map do |row|
+          kind, id, fixed = flag_row('quests.csv', row)
+          next unless kind
+          count = row['Count'].to_s.strip == 'yes'
+          found = count ? tally(kind, id, fixed) : tracker(kind, id, nil, fixed, file: 'quests.csv')
+          found && found << Unlocks.blank(row['Note'])
+          count && found ? found << true : found
+        end
+        [name, trackers, true] unless trackers.empty?
+      end
+    end
+
+    # A tracker row's [kind, id, done value or nil], or nil (a problem) when the game names that flag otherwise.
+    def flag_row(file, row)
+      kind = row['Kind'].strip.to_sym
+      id = row['Id'].to_i
+      name = @game.flag_name(kind, id)
+      unless name == row['Name']
+        @problems << "#{file}: #{kind} #{id} is #{name.inspect} in the game, not #{row['Name'].inspect}"
+        return nil
+      end
+      [kind, id, row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i]
+    end
+
+    # A tally (the Department Store stickers): every event that adds one, in one step whose arrow skips those that
+    # have given theirs (the needle is how the arrow names a page that changes the variable); done at the highest
+    # count the game tests for. An add the event does once on a page that stays is left out: the arrow, which goes by
+    # pages, would keep leading back to it.
+    def tally(kind, id, fixed)
+      adds = @game.setters.select do |s|
+        s.kind == kind && s.id == id && s.adds && !s.once && story_map?(s.map) && !@game.region?(s.map)
+      end
+      if adds.empty?
+        @problems << "quests.csv: nothing in the game adds to #{kind} #{id}"
+        return nil
+      end
+      done = fixed || @game.tested(id).max
+      spots = adds.map { |s| [s.map, s.event] }.uniq
+      [kind, id, nil, done, [[0, 'Talk to whoever still has one to give.', nil, nil, spots, false, "$game_variables[#{id}]"]]]
     end
 
     # `At` ("357:2 357:37") puts a switch's step on other events, saying the note: where the player goes when what
@@ -747,18 +788,18 @@ module Unlocks
     # `fixed`: the value that ends it when that isn't the highest the game sets (the Elite Four's 25; 999 marks a
     # rematch); with `beyond`, the game goes past it first and the steps go on above it (Episode 16's volunteer
     # errand runs at 50 and up before the battle sets 48).
-    def tracker(kind, id, episode, fixed = nil, beyond = false)
+    def tracker(kind, id, episode, fixed = nil, beyond = false, file: 'story.csv')
       all = @game.setters.select { |s| s.kind == kind && s.id == id && story_map?(s.map) }
       sets = all.reject { |s| s.adds || !s.value.positive? }
       adds = all.select(&:adds)
       title, headings = @walk.episodes[episode]
       if sets.empty?
-        @problems << "story.csv: nothing in the game sets #{kind} #{id}"
+        @problems << "#{file}: nothing in the game sets #{kind} #{id}"
         return nil
       end
       values = sets.map(&:value).uniq.sort
       top = adds_reach(id, values.max, adds)
-      @problems << "story.csv: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
+      @problems << "#{file}: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
       done = fixed || top
       steps = []
       (beyond ? (0..top) : (0...done)).each do |value|
@@ -1255,8 +1296,8 @@ module Unlocks
       #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
       #
       # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
-      # quests: [name, trackers], a tracker [kind, id, episode, done value, steps, note], a step [from value, what to
-      # do, place, walkthrough heading, spots, near].
+      # quests: [name, trackers, side quest?], a tracker [kind, id, episode, done value, steps, note, tally?], a step
+      # [from value, what to do, place, walkthrough heading, spots, near, arrow needle].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
         entries: [
@@ -1270,11 +1311,11 @@ module Unlocks
   end
 
   def quest_lines(quests)
-    quests.flat_map do |name, trackers|
-      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note|
+    quests.flat_map do |name, trackers, side|
+      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note, tally|
         ["      [#{kind.inspect}, #{id}, #{title.inspect}, #{done}, ["] +
-          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}],"]
-      end + ['    ]],']
+          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}#{', true' if tally}],"]
+      end + ["    ], #{side}],"]
     end
   end
 
@@ -1289,7 +1330,7 @@ module Unlocks
     builder.notes.uniq.each { |n| puts "note: #{n}" }
     builder.problems.uniq.each { |p| puts "PROBLEM: #{p}" }
     counts = builder.entries.group_by(&:kind).transform_values(&:size)
-    puts "unlocks: #{builder.entries.size} entries #{counts}, #{builder.quests.sum { |_, t| t.sum { |x| x[4].size } }} story steps"
+    puts "unlocks: #{builder.entries.size} entries #{counts}, #{builder.quests.sum { |_, t| t.sum { |x| x[4].size } }} quest steps in #{builder.quests.size} quests"
     abort "unlocks: #{builder.problems.uniq.size} problem(s): nothing written" unless builder.problems.empty?
     write(builder.entries, builder.quests, out, walkthrough.license)
     puts "unlocks: wrote #{out}"

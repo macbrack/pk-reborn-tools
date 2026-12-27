@@ -355,6 +355,19 @@ class GuideArrowTest < Minitest::Test
     assert_equal [1, 1, 2], tiles(result).last
   end
 
+  # A needle can name a variable a page changes (Control Variables), so a giver that has handed its gift over (the
+  # Department Store stickers' tally) is skipped for the next one.
+  def test_a_variable_needle_skips_a_giver_that_has_given
+    giver = ->(id, x) { event(id, x, 0, page([cmd(122, 0, 175, 175, 1, 0, 1)], graphic: "trainer"), page([], graphic: "trainer", switch: id)) }
+    map(1, ['.........', '.........'], giver.call(1, 2), giver.call(2, 8))
+    stand(1, 0, 0)
+    assert_equal 1, steps(find([[1, 1], [1, 2]], needle: "$game_variables[175]"))
+    $game_switches[1] = true   # the near one has given its sticker
+    assert_equal 9, steps(find([[1, 1], [1, 2]], needle: "$game_variables[175]"))   # around the near one, which still stands there
+    $game_switches[2] = true
+    assert_equal :gone, find([[1, 1], [1, 2]], needle: "$game_variables[175]")[0]
+  end
+
   # ---- field moves ----
 
   def test_water_needs_surf_its_badge_and_a_pokemon_that_knows_it

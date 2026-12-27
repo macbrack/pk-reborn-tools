@@ -337,10 +337,13 @@ module GuideArrow
       now ? now <= giving.max : false
     end
 
+    # A page's scripts, with each Control Variables command written as the script it equals, so a needle can name a
+    # variable a page changes ("$game_variables[175]": a Department Store sticker's giver).
     def page_text(page)
       page.list.filter_map do |c|
         if c.code == 355 || c.code == 655 then c.parameters[0].to_s
         elsif c.code == 111 && c.parameters[0] == 12 then c.parameters[1].to_s
+        elsif c.code == 122 then (c.parameters[0]..c.parameters[1]).map { |v| "$game_variables[#{v}]" }.join("\n")
         end
       end.join("\n")
     end

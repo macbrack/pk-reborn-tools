@@ -297,6 +297,52 @@ class UnlocksToolTest < Minitest::Test
     assert_equal ['story.csv: switch 31 is turned off again on map 4'], b.problems   # listed, so 56 may follow it
   end
 
+  # Side quests come from quests.csv in its order, one quest per name, built as the story is but with no episode; a
+  # Count quest is a tally of every event that adds one, with the needle the arrow skips used-up givers by.
+  def test_side_quests_are_built_from_their_own_variables_and_a_tally_counts_gifts
+    b = story_builder
+    rows = [{ 'Quest' => 'Victoria quest', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E2 Story', 'Note' => 'Keep going.' },
+            { 'Quest' => 'Stickers', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E2 Story', 'Done' => '4',
+              'Count' => 'yes', 'Note' => ' ' }]
+    quests = Unlocks.stub(:rows, ->(file) { file == 'quests.csv' ? rows : [] }) { b.send(:side_quests) }
+    assert_equal ['Victoria quest', 'Stickers'], quests.map(&:first)
+    assert quests.all? { |_, _, side| side }
+    (kind, id, title, done, steps, note), = quests[0][1]
+    assert_equal [:variable, 56, nil, 11, 'Keep going.'], [kind, id, title, done, note]
+    assert_equal [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', nil, [[2, 5]], false], steps.first   # no heading
+    assert_equal [[:variable, 56, nil, 4,
+                   [[0, 'Talk to whoever still has one to give.', nil, nil, [[2, 20], [4, 21], [11, 30], [11, 31]], false,
+                     '$game_variables[56]']], nil, true]], quests[1][1]
+    assert_empty b.problems
+    rows = [{ 'Quest' => 'Wrong', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'Police Quest' },
+            { 'Quest' => 'Nothing', 'Kind' => 'switch', 'Id' => '30', 'Name' => 'Intro Done', 'Count' => 'yes' }]
+    assert_empty(Unlocks.stub(:rows, ->(file) { file == 'quests.csv' ? rows : [] }) { b.send(:side_quests) })
+    assert_equal ['quests.csv: variable 56 is "E2 Story" in the game, not "Police Quest"',
+                  'quests.csv: nothing in the game adds to switch 30'], b.problems
+  end
+
+  # An add inside a branch on the event's own self switch being off runs once while its page stays (the Department
+  # Store elevator counts the Membership Card so); a tally leaves it out, since the arrow goes by pages.
+  def test_an_add_the_event_does_once_is_marked_and_left_out_of_a_tally
+    cond = Struct.new(:variable_valid, :variable_id, :variable_value, :switch1_valid, :switch1_id, :switch2_valid,
+                      :switch2_id, :self_switch_valid)
+    command = Struct.new(:code, :indent, :parameters)
+    page = Struct.new(:condition, :list, :graphic, :trigger)
+    graphic = Struct.new(:character_name, :tile_id).new('trchar001', 0)
+    plain = cond.new(false, 0, 0, false, 0, false, 0, false)
+    elevator = Struct.new(:pages).new([page.new(plain, [command.new(111, 0, [2, 'A', 1]), command.new(122, 1, [175, 175, 1, 0, 1]),
+                                                        command.new(412, 0, []), command.new(122, 0, [69, 69, 0, 1, 68])], graphic, 0)])
+    giver = Struct.new(:pages).new([page.new(plain, [command.new(122, 0, [175, 175, 1, 0, 1])], graphic, 0)])
+    game = Unlocks::Game.allocate
+    game.instance_variable_set(:@setters, [])
+    game.send(:read_setters, 2, 1, elevator)
+    game.send(:read_setters, 4, 2, giver)
+    assert_equal [[2, 1, true], [4, 2, false]], game.setters.select { |x| x.id == 175 }.map { |x| [x.map, x.event, x.once] }
+    b = story_builder
+    b.instance_variable_set(:@game, StoryGame.new.tap { |g| g.define_singleton_method(:setters) { game.setters } })
+    assert_equal [[4, 2]], b.send(:tally, :variable, 175, 11)[4][0][4]
+  end
+
   # A step put on other events (a scene the player can't walk to) says the row's note there.
   def test_at_moves_a_step_to_the_events_the_player_can_reach
     b = story_builder
