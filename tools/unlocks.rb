@@ -726,7 +726,7 @@ module Unlocks
         said = words.flat_map { |w| w.downcase.scan(/[a-z]{5,}/) }
         free = @givers[entry.key].reject { |event| event[3] }
         near = free.select do |id, _, (b, _)|
-          (b - entry.badges).abs <= 1 && @game.names_up(id).any? { |n| (n.downcase.scan(/[a-z]{5,}/) & said).any? }
+          (b - entry.badges).abs <= 1 && places_up(id).any? { |n| (n.downcase.scan(/[a-z]{5,}/) & said).any? }
         end
         near = free.select { |_, _, (b, _)| (b - entry.badges).abs <= 1 } if near.empty?
         pick = near.min_by { |_, _, sec| (sec[0] - entry.badges).abs }
@@ -755,11 +755,18 @@ module Unlocks
       names.chunk_while { |a, b| a == b }.map(&:first)
     end
 
+    # The map's name and the places it sits in, below its region: every map is in Reborn and some region, so a line
+    # called "Reborn Restoration Project" names none of them.
+    def places_up(id)
+      @regions ||= @game.maps.keys.select { |map| @game.region?(map) }.map { |map| @game.map_name(map) }
+      @game.names_up(id).reject { |name| @regions.include?(name) || name.end_with?(' Region') }
+    end
+
     # Whether a guide's words name the map or a place it sits in ("Upper Route 4" holds Route 4, above Charous
     # Mountain's map).
     def names?(words, id)
       said = plain(words)
-      @game.names_up(id).any? do |name|
+      places_up(id).any? do |name|
         map = plain(name.sub(FLOOR, ''))
         map.size >= 5 && (said.include?(map) || (said.size >= 5 && map.include?(said)))
       end

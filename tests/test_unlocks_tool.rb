@@ -222,9 +222,11 @@ class UnlocksToolTest < Minitest::Test
                43 => ['Nightclub', 5], 44 => ['Spinel Town', 9], 45 => ['Teknite Ridge', 19] }.freeze
     INSIDE = { 42 => 'Labradorra City', 43 => 'Obsidia Ward' }.freeze
     def items; { FOCUSSASH: { battlehold: true }, POTION: {} }; end
-    def maps; GIVERS.to_h { |id, (_, eid)| [id, [[eid, ['Kernel.pbItemBall(:FOCUSSASH)'], 1, 1]]] }; end
-    def map_name(id); GIVERS[id][0]; end
-    def names_up(id); [map_name(id), INSIDE[id]].compact; end
+    REGION = 99   # Reborn, which every map sits in
+    def maps; GIVERS.to_h { |id, (_, eid)| [id, [[eid, ['Kernel.pbItemBall(:FOCUSSASH)'], 1, 1]]] }.merge(REGION => []); end
+    def map_name(id); id == REGION ? 'Reborn' : GIVERS[id][0]; end
+    def region?(id); id == REGION; end
+    def names_up(id); [map_name(id), INSIDE[id], 'Reborn'].compact; end
     def item(name)
       key = super
       items.key?(key) ? key : nil
@@ -238,6 +240,7 @@ class UnlocksToolTest < Minitest::Test
       [find.new(2, nil, 'The Grand Stairway', 'Focus Sash'), find.new(14, nil, 'Greater Tourmaline Desert', 'Focus Sash'),
        find.new(15, nil, 'The Grand Stairway', 'Focus Sash'), find.new(3, nil, 'Somewhere', 'Potion'),
        find.new(18, nil, 'Victory over Victory Road', 'Focus Sash'), find.new(5, nil, 'A Shady Deal', 'Focus Sash'),
+       find.new(4, nil, 'Reborn Restoration Project', 'Focus Sash'),
        find.new(5, 'after Aya', 'Spinel Town', 'Focus Sash'), find.new(16, nil, "Climbin' at Teknite Ridge", 'Focus Sash')],
       [stall.new(18, 'post-game', 'Nightclub', 'Nightclub BP Rewards', [['Focus Sash', '5 BP']])], [])
     b = Unlocks::Builder.new(ItemGame.new, walk)
@@ -249,10 +252,11 @@ class UnlocksToolTest < Minitest::Test
       b.send(:items)   # the walkthrough alone
     end
     # Each guide line claims the item ball it means, even under another name (Azer's reward is given in the Victory Road
-    # Pokemon Center), and by name before any line guesses by badge (the Spinel Town ball isn't A Shady Deal's). A line
+    # Pokemon Center), and by name before any line guesses by badge (the Spinel Town ball isn't A Shady Deal's), and never by the region every map is in. A line
     # for a ball the sheet already has is that line again (Climbin' at Teknite Ridge). A shop claims no item ball, so
     # the Nightclub's own is listed; so is Calcenon City's, which no guide names.
-    assert_equal [[14, 'Teknite Ridge', nil, [[45, 19]]], [2, 'The Grand Stairway', nil, [[40, 3]]], [5, 'A Shady Deal', nil, []],
+    assert_equal [[14, 'Teknite Ridge', nil, [[45, 19]]], [2, 'The Grand Stairway', nil, [[40, 3]]],
+                  [4, 'Reborn Restoration Project', nil, []], [5, 'A Shady Deal', nil, []],
                   [5, 'Spinel Town', nil, [[44, 9]]], [14, 'Greater Tourmaline Desert', nil, []],
                   [18, 'Victory over Victory Road', nil, [[42, 3]]], [18, 'Nightclub BP Rewards', '5 BP', []],
                   [10, 'Calcenon City', nil, [[41, 74]]], [1, 'Nightclub', nil, [[43, 5]]]],
