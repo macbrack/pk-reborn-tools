@@ -15,6 +15,7 @@ module ItemMove
   class << self
     attr_accessor :screen   # the Move context while the party screen's Item menu is open
     attr_accessor :box      # { screen:, pokemon: } while the PC's Item command is open
+    attr_accessor :carried  # the item's icon sprite while the box cursor is choosing where it goes
 
     # Why `item` can't go to `receiver`, or nil.
     def refusal(item, receiver)
@@ -56,10 +57,15 @@ module ItemMove
       screen = ctx[:screen]
       scene = screen.scene
       storage = screen.storage
+      arrow = scene.instance_variable_get(:@sprites)["arrow"]
+      item = ctx[:pokemon].item
       run(
         from: ctx[:pokemon],
         display: ->(text) { screen.pbDisplay(text) },
-        intro: -> { screen.pbDisplay(_INTL("Choose the Pokémon to move the item to.")) },
+        intro: lambda {
+          screen.pbDisplay(_INTL("Choose the Pokémon to move the item to."))
+          carry(arrow, item)
+        },
         pick: lambda {
           chosen = scene.pbSelectBox(storage.party)
           next nil if chosen.nil?                                  # backed out
@@ -69,6 +75,24 @@ module ItemMove
         },
         refresh: -> { scene.pbHardRefresh }
       )
+    ensure
+      drop
+    end
+
+    # The box cursor closes its fist around the item's icon while the item is being moved (see the arrow's update
+    # hook below). Dropped on every way out: placed, backed out or an error.
+    def carry(arrow, item)
+      drop
+      icon = IconSprite.new(0, 0, arrow.viewport)
+      icon.setBitmap(pbItemIconFile(item))
+      icon.visible = false   # shown by the first update, once it has the cursor's position
+      self.carried = icon
+    end
+
+    def drop
+      icon = carried
+      self.carried = nil
+      icon.dispose if icon && !icon.disposed?
     end
 
     private
@@ -185,4 +209,17 @@ RebornHook.around('PokemonStorageScreen', :pbConfirm, :item_move) do |game, text
 
   ItemMove.run_in_box(ctx) if choice == 1
   false
+end
+
+# Keeps the carried icon under the cursor's closed hand, where the box draws a Pokémon it is holding.
+RebornHook.around('PokemonBoxArrow', :update, :item_move) do |game|
+  game.call
+  icon = ItemMove.carried
+  next unless icon && !icon.disposed?
+
+  @handsprite.changeBitmap(@quickswap ? "fistq" : "fist")
+  icon.x = x
+  icon.y = y + 16
+  icon.z = z - 1
+  icon.visible = visible
 end

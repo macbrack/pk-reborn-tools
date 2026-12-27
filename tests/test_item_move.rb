@@ -48,10 +48,44 @@ class Storage
   def [](box, index); box == -1 ? @party[index] : @boxes[box][index]; end
 end
 
+def pbItemIconFile(item); "Icons/#{item}"; end
+
+class IconSprite
+  attr_accessor :x, :y, :z, :visible, :bitmap_name
+  def initialize(x, y, viewport); @x = x; @y = y; @viewport = viewport; @disposed = false; @visible = true; end
+  def setBitmap(name); @bitmap_name = name; end
+  def dispose; @disposed = true; end
+  def disposed?; @disposed; end
+end
+
+class Hand
+  attr_reader :bitmap
+  def changeBitmap(name); @bitmap = name; end
+end
+
+# The game's PokemonBoxArrow (Scripts/Storage.rb): update redraws the hand each frame.
+class PokemonBoxArrow
+  attr_accessor :x, :y, :z, :visible, :quickswap
+  attr_reader :viewport, :handsprite
+  def initialize; @viewport = :arrowviewport; @x = 100; @y = 50; @z = 2; @visible = true; @handsprite = Hand.new; @frames = 0; end
+  def update; @frames += 1; @handsprite.changeBitmap("point1"); end
+end
+
 class BoxScene
-  attr_reader :hard_refreshed
-  def initialize(picks); @picks = picks; @hard_refreshed = 0; end
-  def pbSelectBox(_party); @picks.shift; end
+  attr_reader :hard_refreshed, :seen
+  def initialize(picks)
+    @picks = picks; @hard_refreshed = 0; @seen = []
+    @sprites = { "arrow" => PokemonBoxArrow.new }
+  end
+
+  # One frame of the box, then the pick: what the player sees while choosing.
+  def pbSelectBox(_party)
+    arrow = @sprites["arrow"]
+    arrow.update
+    icon = ItemMove.carried
+    @seen << [icon && [icon.bitmap_name, icon.x, icon.y, icon.z, icon.visible], arrow.handsprite.bitmap]
+    @picks.shift
+  end
   def pbHardRefresh; @hard_refreshed += 1; end
 end
 
@@ -265,5 +299,37 @@ class ItemMoveTest < Minitest::Test
     screen = with_setting(:item_move, false) { box([], [0]) }
     assert_equal [["Take this Berry?", %w[Yes No]]], screen.asked
     assert_equal :BERRY, screen.taken
+  end
+
+  def test_the_cursor_carries_the_items_icon_while_choosing
+    screen = box([[0, 1], nil], [1])
+    assert_equal [[["Icons/BERRY", 100, 66, 1, true], "fist"]], screen.scene.seen.first(1)
+    assert_nil ItemMove.carried
+  end
+
+  def test_the_normal_cursor_returns_after_a_pick_a_cancel_and_a_refusal
+    [[[0, 1]], [nil], [[0, 0], nil]].each do |picks|
+      screen = box(picks, [1])
+      assert_nil ItemMove.carried
+      arrow = screen.scene.instance_variable_get(:@sprites)["arrow"]
+      arrow.update
+      assert_equal "point1", arrow.handsprite.bitmap
+    end
+  end
+
+  def test_nothing_is_carried_when_the_move_is_refused_up_front
+    @a.mail = :letter
+    screen = box([[0, 1]], [1])
+    assert_empty screen.scene.seen
+    assert_nil ItemMove.carried
+  end
+
+  def test_the_icon_is_dropped_when_something_raises
+    @storage = Storage.new([[@a, @b]], @party)
+    scene = BoxScene.new([])
+    scene.define_singleton_method(:pbSelectBox) { |_| raise "boom" }
+    screen = PokemonStorageScreen.new(scene, @storage, [1])
+    assert_raises(RuntimeError) { screen.pbItem([0, 0], nil) }
+    assert_nil ItemMove.carried
   end
 end
