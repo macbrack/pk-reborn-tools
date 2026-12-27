@@ -15,7 +15,7 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 - `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update packages: the
   signed one the updater installs, and the unsigned one 1.0.x's updater reads (`tests/support/updater_1_0.rb`), which
   every release keeps publishing so those installs reach a signed version.
-- `tools/unlocks.rb`: builds the Unlocks screen's lists (`patch/Data/badge_unlocks.rb`, never edited by hand) from the
+- `tools/unlocks.rb`: builds the Guide screen's lists (the mod's first name, Unlocks, stays in its file names and setting) (`patch/Data/badge_unlocks.rb`, never edited by hand) from the
   guide sheets in `data/unlocks/` (not shipped; its README names them), BIGJRA's walkthrough and the game folder with
   AllGen. It fails on any contradiction between a sheet and the game; fix the export or `data/unlocks/names.csv`,
   `place_names.csv`, `places.csv`, `item_places.csv`, never the output.
