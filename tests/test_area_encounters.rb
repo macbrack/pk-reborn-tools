@@ -111,48 +111,63 @@ class AreaEncountersTest < Minitest::Test
     assert_equal [["Walking: Day", "6:00-20:00"], ["Walking: Night (now)", "20:00-6:00"]], pages.map { |p| [p.title, p.note] }
   end
 
-  def test_no_walking_page_off_the_grass_or_with_wild_battles_off_or_a_zero_rate
+  # Every method the map has gets a page; `now` says whether it applies from here.
+  def test_pages_stay_when_they_do_not_apply_here_and_only_a_zero_rate_hides_them
     grass(Land: GRASS)
+    $PokemonEncounters.grass = false   # standing off the grass
+    assert_equal [["Walking", false]], pages.map { |p| [p.title, p.now] }
+    $PokemonEncounters.grass = true
     $PokemonEncounters.possible = false
-    assert_empty pages
+    assert_equal [false], pages.map(&:now)
     $PokemonEncounters.possible = true
     $game_switches[:WildBattles] = true
-    assert_empty pages
+    assert_equal [false], pages.map(&:now)
     $game_switches[:WildBattles] = false
+    assert_equal [true], pages.map(&:now)
     @map.landrate = 0
     assert_empty pages
   end
 
-  def test_cave_and_surfing
+  def test_every_time_of_day_page_shows_even_while_off_the_grass
+    grass(LandMorning: GRASS, LandNight: GRASS)
+    $PokemonEncounters.grass = false
+    assert_equal [["Walking: Morning", false], ["Walking: Night", false]],
+                 pages.map { |p| [p.title, p.now] }
+  end
+
+  def test_cave_and_surfing_both_show_and_the_one_in_force_is_marked
     @map.Cave = { ZUBAT: [[100, 10, 12]] }
     @map.Water = { TENTACOOL: [[100, 20, 30]] }
     $PokemonEncounters.cave = true
-    assert_equal ["Cave"], pages.map(&:title)
+    assert_equal [["Surfing", false], ["Cave (now)", true]], pages.map { |p| [p.title, p.now] }
     $PokemonGlobal.surfing = true
-    assert_equal [["Surfing", :TENTACOOL]], pages.map { |p| [p.title, p.entries.first.species] }
+    assert_equal [["Surfing (now)", true], ["Cave", false]], pages.map { |p| [p.title, p.now] }
   end
 
-  def test_rods_when_facing_water_a_rod_could_reach
+  def test_rods_show_always_and_are_marked_when_facing_water_a_rod_could_reach
     @map.OldRod = { MAGIKARP: [[100, 5, 10]] }
     @map.SuperRod = { GYARADOS: [[100, 30, 40]] }
+    assert_equal [["Old Rod", false], ["Super Rod", false]], pages.map { |p| [p.title, p.now] }
     $facing_tag = WATER
     $game_map.passable = true
-    assert_equal ["Old Rod", "Super Rod"], pages.map(&:title)
+    assert_equal [true, true], pages.map(&:now)
     $game_map.passable = false   # a cliff edge: only from the water itself
-    assert_empty pages
+    assert_equal [false, false], pages.map(&:now)
     $PokemonGlobal.surfing = true
-    assert_equal ["Old Rod", "Super Rod"], pages.map(&:title)
+    assert_equal [true, true], pages.map(&:now)
   end
 
-  def test_headbutt_tree_and_rock_smash_rock_ahead
+  def test_headbutt_and_rock_smash_show_always_and_are_marked_by_the_event_ahead
     @map.Headbutt = { PINECO: [[100, 10, 10]] }
     @map.RockSmash = { GEODUDE: [[100, 10, 10]] }
+    assert_equal [["Headbutt", false], ["Rock Smash", false]], pages.map { |p| [p.title, p.now] }
     $game_player.facing = Event.new("HeadbuttTree", [1, 2])
-    assert_equal ["Headbutt"], pages.map(&:title)
+    assert_equal [["Headbutt (now)", true], ["Rock Smash", false]], pages.map { |p| [p.title, p.now] }
     $game_player.facing = Event.new("Rock", [1, 2])
-    assert_equal [["Rock Smash", "1 in 4 rocks hides one"]], pages.map { |p| [p.title, p.note] }
+    assert_equal [false, true], pages.map(&:now)
+    assert_equal "1 in 4 rocks hides one", pages.last.note
     $game_player.facing = Event.new("Rock", [1])   # an emptied event
-    assert_empty pages
+    assert_equal [false, false], pages.map(&:now)
   end
 
   def test_nothing_on_a_map_without_data
