@@ -55,6 +55,7 @@ class BadgeUnlocksTest < Minitest::Test
         [1, :trade, "Shawn", "Nature Center", nil, [[:TAUROS], [[:TAUROS, 1], [:TAUROS, 2]], true], nil, [[294, 33]]],
         [1, :trade, "Howard", "Calcenon City", nil, [[], [[:ZORUA, 1]], false], nil, [[413, 47], [413, 49]]],
         [3, :item, :LEFTOVERS, "Neo Onyx Ward", nil, nil, nil],
+        [2, :item, :FIRESTONE, "Onyx Arcade", "$2100", nil, nil],
         [18, :tm, :TM02, "Saphira's chest", nil, nil, nil],
         [18, :item, :REDORB, "Aegir Cave", nil, nil, "post-game"],
       ]
@@ -135,8 +136,9 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal ["Onyx Arcade"], BadgeUnlocks.search("snover").map(&:text)
     assert_equal ["OTS Move Tutor 1"], BadgeUnlocks.search("snore").map(&:text)   # a move: its tutor
     found = BadgeUnlocks.search("FIRE stone")
-    assert_equal ["Fire Stone", "Onyx Arcade"], found.map(&:text)
-    assert_equal "1: Volt Badge (Julia) · Items", found.first.detail.first
+    assert_equal ["Fire Stone", "Onyx Arcade", "Fire Stone"], found.map(&:text)   # each place it's got
+    assert_equal ["1: Volt Badge (Julia) · Items", "2: Canopy Badge (Florinia) · Items"],
+                 [found.first.detail.first, found.last.detail.first]
     assert_equal ["Department Store 2F"], BadgeUnlocks.search("leftovers").map(&:text)   # not badge 3's Leftovers
     assert_empty BadgeUnlocks.search("Neo Onyx")       # badge 3: two ahead
     assert_empty BadgeUnlocks.search("red orb")        # post-game
@@ -238,7 +240,8 @@ class BadgeUnlocksTest < Minitest::Test
     current = BadgeUnlocks.categories(:current).to_h
     assert_includes current["New areas"].map(&:text), "Grand Hall"
     assert_includes current["New areas"].map(&:text), "Obsidia Ward"
-    assert_equal ["Fire Stone", "Leftovers"], current["Items"].map(&:text)
+    assert_equal ["Fire Stone", "Leftovers"], current["Items"].map(&:text)   # one line an item
+    assert_equal "And 1 more place", current["Items"].first.detail.last
     assert_equal ["Cut", "Surf"], current["Field moves"].map(&:text)
     assert_equal ["Lv. 40"], current["Level cap"].map(&:text)
     refute current.key?("Post-game")
@@ -278,10 +281,14 @@ class BadgeUnlocksTest < Minitest::Test
     scene = Scene_BadgeUnlocks.new
     stone = scene.send(:open, category(1, "Items").first)
     assert_equal "Fire Stone", stone.title
-    assert_equal ["In your bag: 0", "Price: $2100"], stone.rows.map(&:text)
+    assert_equal ["In your bag: 0", "Price: $2100", "Volt: The Magma Gang Route", "Canopy: Onyx Arcade"],
+                 stone.rows.map(&:text)   # every place to get it, in the badges shown
+    assert_equal ["Onyx Arcade", "$2100"], stone.rows.last.detail
+    assert stone.rows.last.next
     assert_equal ["Makes certain species of Pokémon evolve."], stone.rows.first.detail
     leftovers = scene.send(:open, scene.send(:open, category(1, "Department Store").first).rows.first)
     assert_equal ["Leftovers", ["In your bag: 0"], []], [leftovers.title, leftovers.rows.map(&:text), leftovers.rows.first.detail]
+    # badge 3 is two ahead: its Leftovers isn't shown
     assert_equal "Fire Stone", scene.send(:open, BadgeUnlocks.search("fire stone").find { |r| r.text == "Fire Stone" }).title
     $Trainer = Trainer.new(3)
     assert_equal "Leftovers", scene.send(:open, BadgeUnlocks.categories(:current).to_h["Items"].last).title

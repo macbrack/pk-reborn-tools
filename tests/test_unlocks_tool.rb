@@ -215,4 +215,36 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [[], %i[TOGEPI AZURILL], true], trades['Orlon'][2]
     assert_empty b.problems
   end
+
+  # An item is listed at every place it can be got, once a place, each under its own badge.
+  class ItemGame < FakeGame
+    GIVERS = { 40 => ['Grand Stairway B2F', 3], 41 => ['Calcenon City', 74] }.freeze
+    def items; { FOCUSSASH: { battlehold: true }, POTION: {} }; end
+    def maps; GIVERS.to_h { |id, (_, eid)| [id, [[eid, ['Kernel.pbItemBall(:FOCUSSASH)'], 1, 1]]] }; end
+    def map_name(id); GIVERS[id][0]; end
+    def names_up(id); [map_name(id)]; end
+    def item(name)
+      key = super
+      items.key?(key) ? key : nil
+    end
+  end
+
+  def test_an_item_is_listed_at_every_place_it_can_be_got
+    find = Unlocks::Walkthrough::Find
+    stall = Unlocks::Walkthrough::Stall
+    walk = Struct.new(:finds, :shops, :tutors).new(
+      [find.new(2, nil, 'The Grand Stairway', 'Focus Sash'), find.new(14, nil, 'Greater Tourmaline Desert', 'Focus Sash'),
+       find.new(15, nil, 'The Grand Stairway', 'Focus Sash'), find.new(3, nil, 'Somewhere', 'Potion')],
+      [stall.new(18, 'post-game', 'Nightclub', 'Nightclub BP Rewards', [['Focus Sash', '5 BP']])], [])
+    b = Unlocks::Builder.new(ItemGame.new, walk)
+    b.define_singleton_method(:worth?) { |key| key == :FOCUSSASH }
+    sheets = Unlocks.method(:rows)
+    Unlocks.stub(:rows, ->(file) { %w[e19_key_items.csv allgen_items.csv].include?(file) ? [] : sheets.call(file) }) do
+      b.send(:items)   # the walkthrough alone
+    end
+    # The game's own item balls add Calcenon City; the Grand Stairway's is already listed.
+    assert_equal [[2, 'The Grand Stairway', nil, nil], [14, 'Greater Tourmaline Desert', nil, nil],
+                  [18, 'Nightclub BP Rewards', '5 BP', nil], [10, 'Calcenon City', nil, [[41, 74]]]],
+                 b.entries.map { |e| [e.badges, e.place, e.note, e.spots] }
+  end
 end
