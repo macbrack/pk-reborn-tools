@@ -1,0 +1,218 @@
+require_relative 'support/game'
+
+# Stand-ins: a map's encounter data as $cache.mapdata holds it (species => [[chance, min level, max level], ...]).
+MapData = Struct.new(:Land, :LandMorning, :LandDay, :LandNight, :Cave, :Water, :OldRod, :GoodRod, :SuperRod,
+                     :Headbutt, :RockSmash, :landrate, :caverate, :waterrate, keyword_init: true)
+Mon = Struct.new(:formInit) do
+  def hasForm?(form); form <= 2; end   # three forms, like Lycanroc
+end
+class Pkmn
+  def initialize(mons); @mons = mons; end
+  def [](species); @mons[species] || Mon.new({}); end   # the game's MonWrapper: formInit is {} without code
+end
+Cache = Struct.new(:mapdata, :pkmn)
+Global = Struct.new(:surfing)
+class Encounters
+  attr_accessor :cave, :grass, :possible
+  def isCave?; cave; end
+  def isGrass?; grass; end
+  def isEncounterPossibleHere?; possible; end
+end
+Event = Struct.new(:name, :list)
+class Player
+  attr_accessor :facing
+  def x; 5; end
+  def y; 5; end
+  def direction; 2; end
+  def pbFacingEvent; facing; end
+end
+class GameMap
+  attr_accessor :passable
+  def map_id; 7; end
+  def passable?(*); passable; end
+end
+module PBDayNight   # Reborn's hours (Scripts/Time.rb)
+  def self.isDay?(t); t.hour >= 6 && t.hour < 20; end
+  def self.isNight?(t); t.hour >= 20 || t.hour < 6; end
+  def self.isMorning?(t); t.hour >= 6 && t.hour < 12; end
+  def self.isDusk?(t); t.hour >= 19 && t.hour < 20; end
+end
+WATER = 7
+$facing_tag = 0
+module Kernel; def self.pbFacingTerrainTag(*); $facing_tag; end; end
+def pbIsWaterTag?(tag); tag == WATER; end
+def pbIsGrimeTag?(_); false; end
+def pbGetTimeNow; $now; end
+
+class Scene_Pokegear
+  attr_accessor :sprites
+  def initialize(index = 0); @index = index; end
+  def setup; @buttons = ["Region Map"]; end
+  def checkChoice; $base_called = true; end
+end
+class Win; attr_accessor :index; end
+class Bag; def pbQuantity(_); 1; end; end
+module Graphics; def self.height; 384; end; end
+Color = Struct.new(:r, :g, :b)
+class PokegearButton
+  attr_reader :y
+  def initialize(x, y, name = "", index = 0, viewport = nil); @y = y; end
+end
+def pbPlayDecisionSE; end
+
+load_core
+load_mod('zzzz_area_encounters')   # the game loads patch/Mods alphabetically
+load_mod('zzzz_pokegear_healer')
+
+class AreaEncountersTest < Minitest::Test
+  GRASS = { PIDGEY: [[20, 2, 4], [10, 3, 5]], RATTATA: [[50, 2, 3]], HOOTHOOT: [[20, 4, 4]] }.freeze
+
+  def setup
+    @map = MapData.new(landrate: 25, caverate: 10, waterrate: 10)
+    $cache = Cache.new({ 7 => @map }, Pkmn.new({}))
+    $game_map = GameMap.new
+    $game_player = Player.new
+    $game_switches = Switches.new
+    $PokemonGlobal = Global.new(false)
+    $PokemonEncounters = Encounters.new
+    $PokemonEncounters.possible = true
+    $facing_tag = 0
+    $now = Time.local(2026, 12, 27, 9)   # morning
+  end
+
+  def pages
+    AreaEncounters.pages
+  end
+
+  def grass(**tables)
+    $PokemonEncounters.grass = true
+    tables.each { |type, table| @map[type] = table }
+  end
+
+  def test_grass_lists_the_table_merged_by_species_likeliest_first
+    grass(Land: GRASS)
+    page = pages.first
+    assert_equal ["Walking", nil, true], [page.title, page.note, page.now]
+    assert_equal [[:RATTATA, 2, 3, 50], [:PIDGEY, 2, 5, 30], [:HOOTHOOT, 4, 4, 20]],
+                 page.entries.map { |e| [e.species, e.min, e.max, e.chance] }
+    assert_equal 1, pages.size
+  end
+
+  def test_each_time_of_day_table_is_a_page_with_its_hours_and_the_current_one_marked
+    grass(Land: GRASS, LandMorning: { BUNEARY: [[100, 5, 5]] }, LandNight: { HOOTHOOT: [[100, 5, 5]] })
+    assert_equal [["Walking: Morning (now)", "6:00-12:00", true], ["Walking: Night", "20:00-6:00", false],
+                  ["Walking: Other times", "12:00-20:00", false]],
+                 pages.map { |p| [p.title, p.note, p.now] }
+  end
+
+  def test_a_time_table_that_covers_every_hour_is_one_page_without_hours
+    $now = Time.local(2026, 12, 27, 22)
+    grass(LandDay: GRASS, LandNight: GRASS)
+    assert_equal [["Walking: Day", "6:00-20:00"], ["Walking: Night (now)", "20:00-6:00"]], pages.map { |p| [p.title, p.note] }
+  end
+
+  def test_no_walking_page_off_the_grass_or_with_wild_battles_off_or_a_zero_rate
+    grass(Land: GRASS)
+    $PokemonEncounters.possible = false
+    assert_empty pages
+    $PokemonEncounters.possible = true
+    $game_switches[:WildBattles] = true
+    assert_empty pages
+    $game_switches[:WildBattles] = false
+    @map.landrate = 0
+    assert_empty pages
+  end
+
+  def test_cave_and_surfing
+    @map.Cave = { ZUBAT: [[100, 10, 12]] }
+    @map.Water = { TENTACOOL: [[100, 20, 30]] }
+    $PokemonEncounters.cave = true
+    assert_equal ["Cave"], pages.map(&:title)
+    $PokemonGlobal.surfing = true
+    assert_equal [["Surfing", :TENTACOOL]], pages.map { |p| [p.title, p.entries.first.species] }
+  end
+
+  def test_rods_when_facing_water_a_rod_could_reach
+    @map.OldRod = { MAGIKARP: [[100, 5, 10]] }
+    @map.SuperRod = { GYARADOS: [[100, 30, 40]] }
+    $facing_tag = WATER
+    $game_map.passable = true
+    assert_equal ["Old Rod", "Super Rod"], pages.map(&:title)
+    $game_map.passable = false   # a cliff edge: only from the water itself
+    assert_empty pages
+    $PokemonGlobal.surfing = true
+    assert_equal ["Old Rod", "Super Rod"], pages.map(&:title)
+  end
+
+  def test_headbutt_tree_and_rock_smash_rock_ahead
+    @map.Headbutt = { PINECO: [[100, 10, 10]] }
+    @map.RockSmash = { GEODUDE: [[100, 10, 10]] }
+    $game_player.facing = Event.new("HeadbuttTree", [1, 2])
+    assert_equal ["Headbutt"], pages.map(&:title)
+    $game_player.facing = Event.new("Rock", [1, 2])
+    assert_equal [["Rock Smash", "1 in 4 rocks hides one"]], pages.map { |p| [p.title, p.note] }
+    $game_player.facing = Event.new("Rock", [1])   # an emptied event
+    assert_empty pages
+  end
+
+  def test_nothing_on_a_map_without_data
+    $cache.mapdata.clear
+    assert_empty pages
+  end
+
+  # Lycanroc's form follows the hour the page is about, not the hour the screen is opened.
+  def test_forms_follow_the_pages_hour_and_random_ones_show_the_first
+    $cache.pkmn = Pkmn.new(LYCANROC: Mon.new("proc { next 2 if PBDayNight.isDusk?(pbGetTimeNow)\n " \
+                                             "next 0 if PBDayNight.isDay?(pbGetTimeNow)\n next 1 }"),
+                           GROWLITHE: Mon.new("proc { rand(2) }"), BROKEN: Mon.new("proc { @battle.FE }"))
+    grass(LandDay: { LYCANROC: [[50, 5, 5]], GROWLITHE: [[30, 5, 5]], BROKEN: [[20, 5, 5]] },
+          LandNight: { LYCANROC: [[100, 5, 5]] })
+    assert_equal [[0, 0, 0], [1]], pages.map { |p| p.entries.map(&:form) }
+  end
+
+  # Some of Reborn's tables add up to more or less than 100; the game draws from their own total.
+  def test_chances_are_shares_of_the_tables_total
+    grass(Land: { PIDGEY: [[60, 2, 4]], RATTATA: [[50, 2, 3]] })
+    assert_equal [54.5, 45.5], pages.first.entries.map { |e| e.chance.round(1) }
+  end
+
+  def test_spans_join_across_midnight
+    assert_equal "20:00-6:00", AreaEncounters.spans([0, 1, 2, 3, 4, 5, 20, 21, 22, 23])
+    assert_equal "6:00-12:00, 17:00-19:00", AreaEncounters.spans([6, 7, 8, 9, 10, 11, 17, 18])
+  end
+end
+
+class PokegearButtonsTest < Minitest::Test
+  def setup
+    $PokemonBag = Bag.new
+    $base_called = false
+  end
+
+  def test_both_buttons_open_their_own_thing_and_the_games_still_work
+    scene = Scene_Pokegear.new
+    scene.setup
+    assert_equal ["Region Map", "Encounters", "Heal Party"], scene.instance_variable_get(:@buttons)
+    scene.sprites = { "command_window" => Win.new }
+    scene.sprites["command_window"].index = 1
+    $scene = nil
+    scene.checkChoice
+    assert_instance_of Scene_AreaEncounters, $scene
+    scene.sprites["command_window"].index = 0
+    scene.checkChoice
+    assert $base_called
+  end
+
+  def test_up_to_eight_buttons_keep_the_games_places
+    RebornPokegear.count = 8
+    assert_equal 14, PokegearButton.new(118, 14, "x", 0).y
+  end
+
+  # Field Notes, PULSE Dex and five more of the game's, plus the pack's two: AllGen's spacing would start at -10.
+  def test_nine_buttons_fit_on_screen
+    RebornPokegear.count = 9
+    ys = (0...9).map { |i| PokegearButton.new(118, 206 - 9 * 24 + i * 44, "x", i).y }
+    assert_equal 2, ys.first
+    assert_operator ys.last + RebornPokegear::BUTTON_HEIGHT, :<=, 384
+    assert_equal [41], ys.each_cons(2).map { |a, b| b - a }.uniq
+  end
+end
