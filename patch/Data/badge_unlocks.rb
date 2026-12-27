@@ -1,5 +1,7 @@
 # The Unlocks screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
 # data/unlocks/, BIGJRA's walkthrough and the game's own files. Don't edit by hand: run the tool again.
+# Shops, item places and some tutors come from BIGJRA's Reborn walkthrough (github.com/BIGJRA/bigjra.github.io),
+# Copyright (c) 2026 BIGJRA, MIT Non-AI Amendment License.
 # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after].
 {
   badges: [["Volt", "Julia"], ["Canopy", "Florinia"], ["Cocoon", "Shelly"], ["Omen", "Shade"], ["Blight", "Aya"], ["Rime", "Serra"], ["Standard", "Noel"], ["Millenium", "Radomus"], ["Eclipse", "Luna"], ["Strike", "Samson"], ["Cinder", "Charlotte"], ["Gravity", "Terra"], ["Suspension", "Ciel"], ["Amaranth", "Adrienn"], ["Alloy", "Titania"], ["Torrent", "Amaria"], ["Geode", "Hardy"], ["Treasure", "Saphira"]],

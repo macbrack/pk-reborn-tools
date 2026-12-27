@@ -16,7 +16,9 @@ A sheet's "Before Gym" section counts the badges before that gym. Corey and Kiki
 share a count with Shelly's and Aya's.
 
 Walkthrough: BIGJRA's Reborn walkthrough, `src/_raw/reborn` in github.com/BIGJRA/bigjra.github.io (pass a checkout
-with `--walkthrough`). It places items (first mention), shops and the tutors the sheets miss, in play order.
+with `--walkthrough`). It places items (first mention), shops and the tutors the sheets miss, in play order. It is
+Copyright (c) 2026 BIGJRA under the MIT Non-AI Amendment License, so the built file carries that notice; it is read,
+never copied into this repo.
 
 Hand-kept fixes, each a row the tool can't work out:
 - `names.csv`: a sheet's spelling and the game's key for it (Stomping Tantrum is STOMPINGTANTRUM, "Stomp Tantrum" in
