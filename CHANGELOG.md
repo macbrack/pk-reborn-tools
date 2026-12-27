@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.21.0 - 2026-12-27
+- New: Draft Boxes. With a draft linked through the draft connector, Pokémon the game sends to the PC go to the first box with room if they're drafted and to the last box with room if not (Reborn Tools Settings: Drafted first, Undrafted first or Off).
+- New: Sort by Draft in the PC's box menu moves everyone already stored the same way, after asking. Each side keeps its order and no Pokémon is ever lost.
+
+## 1.20.1 - 2026-12-27
+- The Guide's Pokégear button has a new icon: an open book in the style of the game's own icons.
+
 ## 1.20.0 - 2026-12-27
 - Guide: a **Trades** list under each badge shows the in-game trades it opens up: who trades, the Pokémon they want, the one they give (or the ones it can be, and whether it comes as an Egg) and where. Trades also show in All current and search.
 
