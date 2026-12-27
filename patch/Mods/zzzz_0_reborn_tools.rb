@@ -1,7 +1,8 @@
 # Reborn Tools: what the pack's mods share. Keep this file; the others can each be deleted.
 #
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
-#  - RebornDraft: the draft connector's roster, for mods that favour or mark drafted Pokémon.
+#  - RebornDraft: the draft connector's roster, for mods that favour or mark drafted Pokémon, and its draft's limits on
+#    the pack's settings.
 #  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and the two columns every button sits in.
 #  - RebornSettings: each mod's on/off switch and values, set on the title screen and kept for every save.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
@@ -104,7 +105,20 @@ module RebornDraft
       data = $cache.pkmn[species, form] || $cache.pkmn[species]
       !!(data && DraftRoster.drafted?(data.dexnum, form))
     end
+
+    # The draft's limits on the pack's settings (the bot's /fairplay tools, which the connector reads beside the
+    # roster: DraftLimits): {setting's name => false (kept off) or the most it may be}, while the save being played is
+    # linked to the draft. Empty without the connector, a link or any limit.
+    def limits
+      return {} unless defined?(DraftLimits) && DraftLimits.respond_to?(:for)
+      found = DraftLimits.for(PACK)
+      found.is_a?(Hash) ? found : {}
+    rescue StandardError
+      {}
+    end
   end
+
+  PACK = 'reborn-tools'   # the pack's name to the bot (its dataset's signed_patches) and so to the connector
 end
 
 # The pack's Pokégear buttons. A mod adds one with RebornPokegear.add; the core owns the hooks on the game's Pokégear
@@ -217,19 +231,27 @@ end
 # has always been. They are set on the title screen's "Reborn Tools Settings" (a screen like the game's Options) and
 # kept in one file next to Game.exe, so every save plays with the same ones and the title screen, where no save is
 # loaded yet, can show them. The file holds only what the player chose: a mod deleted and put back keeps its choice.
+#
+# A draft can limit them (MacLeod, 2026-12-27: the league's admins set it with the bot's /fairplay tools): a setting
+# kept off, or an amount kept at most so much. The limits hold only while the draft's linked save is played
+# (RebornDraft.limits) and only in what the mods read (`value`, `on?`): the player's own choices stay in the file and
+# come back in every other save. The connector reports the values in force, so the bot sees a game that doesn't keep
+# to them (an older pack, an edited one).
 module RebornSettings
   FILE = 'reborn_tools_settings.txt'
   TITLE = 'Reborn Tools Settings'
-  Setting = Struct.new(:tag, :name, :values, :labels, :default, :description)
+  # `off`: what an amount setting turned off is worth to a limit (the Candy Multiplier's 1x, the Power items' 32)
+  Setting = Struct.new(:tag, :name, :values, :labels, :default, :description, :off)
 
   @settings ||= {}   # tag => Setting, in load order; a mod loaded again replaces its own
   @chosen = nil      # tag name => the value the player chose, read from FILE when first asked
 
   class << self
     # `values` are what the mod reads back, `false` being off; `labels` are what the screen shows for them.
-    def add(tag, name, description, values: [false, true], labels: nil, default: true)
+    # `off`, for an amount: what off is worth (see Setting).
+    def add(tag, name, description, values: [false, true], labels: nil, default: true, off: 0)
       labels ||= values.map { |v| label(v) }
-      @settings[tag] = Setting.new(tag, name, values, labels, default, description)
+      @settings[tag] = Setting.new(tag, name, values, labels, default, description, off)
     end
 
     def list
@@ -240,11 +262,38 @@ module RebornSettings
       !@settings.empty?
     end
 
+    # What the mod acts on: the player's choice (`own`), kept within the draft's limit while its save is played.
     def value(tag)
+      setting = @settings[tag]
+      setting && within(setting, own(tag))
+    end
+
+    # The player's own choice, or the default: what the title screen shows and the file keeps.
+    def own(tag)
       setting = @settings[tag]
       return nil if setting.nil?
       v = chosen[tag.to_s]
       setting.values.include?(v) ? v : setting.default
+    end
+
+    # The draft's limit on this setting while its save is played: false (kept off), the most an amount may be, or nil.
+    def limit(tag)
+      setting = @settings[tag]
+      return nil if setting.nil?
+      lim = RebornDraft.limits[tag.to_s]
+      lim == false || (lim.is_a?(Integer) && amount?(setting)) ? lim : nil
+    end
+
+    # The values a mod may offer the player now (the Power items' Bag menu): those within the limit.
+    def allowed(tag)
+      setting = @settings[tag]
+      return [] if setting.nil?
+      setting.values.select { |v| within(setting, v) == v }
+    end
+
+    # The settings the draft holds below the player's own choice now: [[setting, the value in force]...].
+    def held
+      list.map { |s| [s, value(s.tag)] }.reject { |s, v| v == own(s.tag) }
     end
 
     def on?(tag)
@@ -257,10 +306,10 @@ module RebornSettings
       !setting.nil? && setting.values.include?(chosen[tag.to_s])
     end
 
-    # Keeps a choice for this session; `save` writes the file. Setting what is already in force records nothing.
+    # Keeps a choice for this session; `save` writes the file. Setting what is already chosen records nothing.
     def set(tag, v)
       setting = @settings[tag]
-      return if setting.nil? || !setting.values.include?(v) || v == value(tag)
+      return if setting.nil? || !setting.values.include?(v) || v == own(tag)
       chosen[tag.to_s] = v
     end
 
@@ -280,6 +329,23 @@ module RebornSettings
       @chosen = nil
     end
 
+    # Once per map frame: when the draft holds any of the player's choices lower in this save, says which once, on a
+    # quiet overworld, and again whenever that changes (a rule changed, another save loaded).
+    def tick
+      @frames = (@frames || 0) + 1
+      return if @frames < RebornTools::CHECK_EVERY
+      @frames = 0
+      now = held.map { |s, v| "#{_INTL(s.name)}: #{s.labels[s.values.index(v) || 0]}" }
+      return if now == (@told || []) || !RebornTools.quiet?
+      @told = now
+      return if now.empty?
+      Kernel.pbMessage(_INTL("Your draft limits Reborn Tools in this save: {1}. Your own choices stay as they are " \
+                             "in your other saves.", now.join(", ")))
+    rescue StandardError => e
+      @frames = -1_000_000   # a fault must never stop the game: no more notices this session
+      echoln("Reborn Tools limits notice switched off: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
+    end
+
     # The title screen's entry: a screen laid out like the game's Options, one line per setting.
     def open
       return unless defined?(RebornSettingsScene)
@@ -291,6 +357,25 @@ module RebornSettings
 
     def label(v)
       v == true ? _INTL("On") : v == false ? _INTL("Off") : v.to_s
+    end
+
+    def amount?(setting)
+      setting.values.any? { |v| v.is_a?(Integer) }
+    end
+
+    # What a value is worth to a limit: an amount's number, off's `off`.
+    def worth(setting, v)
+      v == false ? setting.off.to_i : v.to_i
+    end
+
+    # `v` kept within the setting's limit: off when the draft keeps it off; an amount over the most it allows comes
+    # down to the largest value within it (off, if no other is).
+    def within(setting, v)
+      lim = limit(setting.tag)
+      return v if lim.nil?
+      return false if lim == false
+      return v if worth(setting, v) <= lim
+      setting.values.select { |x| worth(setting, x) <= lim }.max_by { |x| worth(setting, x) } || false
     end
 
     def chosen
@@ -331,7 +416,7 @@ module RebornSettings
     end
 
     def get
-      @setting.values.index(RebornSettings.value(@setting.tag)) || 0
+      @setting.values.index(RebornSettings.own(@setting.tag)) || 0
     end
 
     def set(index)
@@ -339,7 +424,11 @@ module RebornSettings
     end
 
     def description
-      _INTL(@setting.description)
+      text = _INTL(@setting.description)
+      lim = RebornSettings.limit(@setting.tag)
+      return text if lim.nil?
+      held = @setting.labels[@setting.values.index(RebornSettings.value(@setting.tag)) || 0]
+      text + " " + _INTL("Your draft keeps it at {1} in its save.", held)
     end
 
     def next(index)
@@ -685,6 +774,7 @@ end
 RebornHook.around('Scene_Map', :update, :update) do |game|
   game.call
   RebornTools.tick
+  RebornSettings.tick
 end
 
 # The title screen (Scripts/Load.rb). The pack's entries go into a copy of the game's command list: "Update Reborn
