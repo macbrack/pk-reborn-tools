@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.0 - 2026-12-27
+- With a draft linked through the draft connector, the Encounters list marks each Pokémon: a gold check if it's drafted, a red X if not, following your Draft Checks choice in Options.
+
 ## 1.10.1 - 2026-12-27
 - Encounters in the Pokégear now shows a page for every way to meet Pokémon on the map (each time of day, surfing, each rod, Headbutt, Rock Smash), not only the ones that work from where you stand. The ones that apply right now are marked.
 - The page counter no longer overlaps the Pokégear's BACK badge.
