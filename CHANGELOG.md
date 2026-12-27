@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.25.0 - 2026-12-27
+- The Guide now shows a line for each side quest you've started (police, furniture, Rainbow Scent, the post-game legendary quests and more), saying what to do next and where, until you finish it. Hidden objectives lead to the area around them.
+- The Department Store stickers get their own line with how many you have, and Show the way leads to the nearest person who still has one to give.
+- Show the way on a quest step where several people each have a part (story ones too) now skips anyone you've already done, and a hidden objective leads to the area around it.
+
 ## 1.24.0 - 2026-12-27
 - Guide: your registered-item button turns the arrow on and off for the line you're on, without opening it. It follows however you have that button bound. "Show the way" now reads "Stop showing the way" while it's on, and picking it again stops the arrow.
 
