@@ -1,6 +1,7 @@
-# Area Encounters: an "Encounters" button in the Reborn Pokégear that lists, with icons, every wild Pokémon the player
-# could meet from the spot they are standing on: walking or surfing there, fishing in the water they face, and the
-# Headbutt tree or Rock Smash rock they face. Each time-of-day table is its own page. Nothing about encounters changes.
+# Area Encounters: an "Encounters" button in the Reborn Pokégear that lists, with icons, every wild Pokémon of the
+# map the player is on, by method: walking (each time-of-day table its own page), surfing, cave, each rod, Headbutt and
+# Rock Smash. Every method the map has gets a page, and the ones that apply from the spot the player stands on right
+# now (the hour, the water or tree they face) are marked. Nothing about encounters changes.
 #
 # Which table applies where mirrors the game, so keep these in step with it:
 #  - walking and surfing: PokemonEncounters#pbEncounterType, #isEncounterPossibleHere? and #pbGenerateEncounter's
@@ -35,19 +36,33 @@ module AreaEncounters
   end
 
   class << self
-    # Every page for the player's spot, walking or surfing first. Empty where nothing can be met.
+    # Every page for this map, whether or not it applies from the spot the player stands on: walking (a page per
+    # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them.
+    # `now` marks the ones that apply right now. Empty where the map has nothing.
     def pages
       map = $cache.mapdata[$game_map.map_id]
       return [] unless map
-      (walking_pages(map) + facing_pages(map)).compact
+      now = pbGetTimeNow
+      here = step_type(map, now)
+      list = (walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now)).compact
+      list.each { |p| p.title = "#{p.title} (now)" if p.now && list.size > 1 }
+      list
     end
 
-    # The table a step here draws from at `time`, as pbEncounterType picks it, or nil.
+    # The table a step from this spot draws from at `time`, as pbEncounterType picks it, or nil when no step here
+    # can start a battle (not on grass or water, wild battles off, a rate of 0).
     def step_type(map, time)
       encounters = $PokemonEncounters
-      return :Water if $PokemonGlobal && $PokemonGlobal.surfing
-      return :Cave if encounters.isCave?
-      return nil unless encounters.isGrass?
+      return nil if $game_switches[:WildBattles] || !encounters.isEncounterPossibleHere?
+      type = if $PokemonGlobal && $PokemonGlobal.surfing then :Water
+             elsif encounters.isCave? then :Cave
+             elsif encounters.isGrass? then land_type(map, time)
+             end
+      type if type && steps?(map, type)
+    end
+
+    # The walking table in force at `time`, whether or not the player stands on grass.
+    def land_type(map, time)
       type = :Land
       type = :LandNight if map.LandNight && PBDayNight.isNight?(time)
       type = :LandDay if map.LandDay && PBDayNight.isDay?(time)
@@ -55,32 +70,31 @@ module AreaEncounters
       type
     end
 
-    def walking_pages(map)
-      return [] unless $PokemonEncounters.isEncounterPossibleHere?
-      now = pbGetTimeNow
-      current = step_type(map, now)
-      return [] unless current && steps?(map, current)
-      return [page(map, current, "Surfing", nil, now, now: true)] if current == :Water
-      return [page(map, current, "Cave", nil, now, now: true)] if current == :Cave
-      hours = (0...24).group_by { |hour| step_type(map, at_hour(now, hour)) }
+    def walking_pages(map, now, here)
+      return [] unless steps?(map, :Land)
+      hours = (0...24).group_by { |hour| land_type(map, at_hour(now, hour)) }
       hours.sort_by { |type, _| TIMES.keys.index(type) || TIMES.size }.map do |type, list|
         label = TIMES[type] || (hours.size == 1 ? nil : "Other times")
         title = label ? "Walking: #{label}" : "Walking"
-        title += " (now)" if type == current && hours.size > 1
-        time = type == current ? now : at_hour(now, list.first)
-        page(map, type, title, hours.size == 1 ? nil : spans(list), time, now: type == current)
+        time = type == here ? now : at_hour(now, list.first)
+        page(map, type, title, hours.size == 1 ? nil : spans(list), time, now: type == here)
       end
     end
 
-    def facing_pages(map)
-      now = pbGetTimeNow
-      found = []
-      RODS.each { |type, name| found << page(map, type, name, "Fishing in the water ahead", now) } if fishing?
+    def stepping_pages(map, now, here)
+      [[:Water, "Surfing"], [:Cave, "Cave"]].map do |type, title|
+        page(map, type, title, nil, now, now: type == here) if steps?(map, type)
+      end
+    end
+
+    def facing_pages(map, now)
+      fish = fishing?
       event = $game_player.pbFacingEvent
-      return found unless event && event.list && event.list.length > 1
-      found << page(map, :Headbutt, "Headbutt", "The tree ahead", now) if event.name == "HeadbuttTree"
-      found << page(map, :RockSmash, "Rock Smash", "1 in 4 rocks hides one", now) if event.name == "Rock"
-      found
+      live = event && event.list && event.list.length > 1
+      found = RODS.map { |type, name| page(map, type, name, "Fished from the water's edge", now, now: fish) }
+      found << page(map, :Headbutt, "Headbutt", "Shake a tree", now, now: !!(live && event.name == "HeadbuttTree"))
+      found << page(map, :RockSmash, "Rock Smash", "1 in 4 rocks hides one", now,
+                    now: !!(live && event.name == "Rock"))
     end
 
     # True when a rod would work from here.
@@ -90,9 +104,8 @@ module AreaEncounters
       (pbIsWaterTag?(terrain) || pbIsGrimeTag?(terrain)) && (ahead || ($PokemonGlobal && $PokemonGlobal.surfing))
     end
 
-    # Walking and surfing never start a battle while the map's rate for them is 0 or wild battles are off.
+    # Walking and surfing never start a battle while the map's rate for them is 0.
     def steps?(map, type)
-      return false if $game_switches[:WildBattles]
       rate = case type
              when :Water then map.waterrate
              when :Cave then map.caverate
@@ -154,6 +167,7 @@ class Scene_AreaEncounters
   WHITE = Color.new(248, 248, 248)
   SHADOW = Color.new(40, 40, 40)
   GOLD = Color.new(248, 208, 80)
+  COUNTER_X = 396   # the background's own "BACK" badge fills the top right corner, so the page count sits left of it
 
   def initialize(return_index = 0)
     @return_index = return_index
@@ -228,7 +242,7 @@ class Scene_AreaEncounters
       text << [_INTL("No wild Pokémon here."), Graphics.width / 2, Graphics.height / 2 - 16, 2, WHITE, SHADOW]
       return pbDrawTextPositions(bitmap, text)
     end
-    text << [_INTL("< {1}/{2} >", @page + 1, @pages.size), Graphics.width - 12, 6, 1, WHITE, SHADOW] if @pages.size > 1
+    text << [_INTL("< {1}/{2} >", @page + 1, @pages.size), COUNTER_X, 6, 1, WHITE, SHADOW] if @pages.size > 1
     text << [_INTL(page.title), 12, 36, 0, page.now ? GOLD : WHITE, SHADOW]
     pbDrawTextPositions(bitmap, text)
     pbSetSmallFont(bitmap)
