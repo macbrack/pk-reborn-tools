@@ -28,7 +28,12 @@ which the others need.
 **Reborn Tools Settings** on the title screen, just below Options, opens a screen like the game's Options with one
 line per mod: Left and Right turn it on or off, and for the Candy Multiplier (2x to 100x) and the Power items (4 to
 256 EVs) pick the amount. Everything starts as described above, and the choices count for every save. They are kept
-in `reborn_tools_settings.txt` next to `Game.exe`, which updates never touch. The EV amount used to be kept in each
+in `reborn_tools_settings.txt` next to `Game.exe`, which updates never touch. A league's draft can limit them (its admins set it
+with the bot's `/fairplay tools:`): a mod kept off, or the candy and EV amounts kept at most so much. With the draft
+connector linked, the limits hold only while you play the draft's save, and the game says once which of your choices
+it holds lower; your own choices stay in the file and come back in your other saves. The settings screen shows your
+choice and says what the draft keeps it at, and the Power items' Bag menu offers only the amounts it allows (an
+amount you pick there becomes your own setting, as it always does). The EV amount used to be kept in each
 save; the first time an older save plays, its amount becomes the setting. Turning the Gun off takes it out of the
 Bag; turning the Breeder off takes him away, but a Ditto he gave still never battles.
 

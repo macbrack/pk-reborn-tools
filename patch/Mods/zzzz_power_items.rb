@@ -54,18 +54,20 @@ module PowerItems
 
   # Asks through the Bag scene's own command list (`ask` is the game's pbShowCommands, so this list gets no EV Boost
   # entry of its own); the amount is left alone on Cancel.
+  # Only the amounts a draft's limit allows in this save are offered (RebornSettings.allowed).
   def self.choose(ask)
-    labels = CHOICES.map { |v| choice_label(v) } << _INTL("Cancel")
+    offered = CHOICES & RebornSettings.allowed(:power_items)
+    labels = offered.map { |v| choice_label(v) } << _INTL("Cancel")
     help = _INTL("EVs per battle from Power items (now {1}).", amount)
     index = ask.call(help, labels)
-    self.amount = CHOICES[index] if index >= 0 && index < CHOICES.length
+    self.amount = offered[index] if index >= 0 && index < offered.length
   end
 end
 
 PokemonGlobalMetadata.class_eval { attr_accessor :power_item_ev }   # read only: where saves kept the amount before it was a setting
 
 RebornSettings.add(:power_items, "Power Items", "EVs per battle from the six Power items. Off: the game's 32.",
-                   values: [false, *PowerItems::CHOICES], default: PowerItems::DEFAULT,
+                   values: [false, *PowerItems::CHOICES], default: PowerItems::DEFAULT, off: PowerItems::DEFAULT,
                    labels: [_INTL("Off"), *PowerItems::CHOICES.map { |v| PowerItems.choice_label(v) }])
 
 # Adds "EV Boost" above Cancel in a Power item's Bag menu. Picking it opens the choice and then answers Cancel's

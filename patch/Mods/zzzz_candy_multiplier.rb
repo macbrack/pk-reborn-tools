@@ -66,7 +66,7 @@ end
 
 if defined?(RebornSettings)
   RebornSettings.add(:candy, "Candy Multiplier", "Exp. Candies from the Grand Hall's trainers and Sunkern.",
-                     values: [false, *CandyMultiplier::CHOICES], default: CandyMultiplier::MULTIPLIER,
+                     values: [false, *CandyMultiplier::CHOICES], default: CandyMultiplier::MULTIPLIER, off: 1,
                      labels: [_INTL("Off"), *CandyMultiplier::CHOICES.map { |n| "#{n}x" }])
 end
 CandyMultiplier.install

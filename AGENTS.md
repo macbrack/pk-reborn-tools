@@ -10,8 +10,11 @@ independent check before delivery. Merge your own PR once CI is green and it pas
 - `patch/`: exactly what goes in the game folder. `Mods/zzzz_0_reborn_tools.rb` holds what the mods share
   (`RebornHook`, the one way to wrap a game method; `RebornPokegear`, the one way to add a Pokégear button, which
   also lays the whole Pokégear out in two columns; `RebornSettings`, the one way a mod offers a setting, shown on the
-  title screen's Reborn Tools Settings; and `RebornTools`, the optional updater); each other file is one feature that
-  a player can delete.
+  title screen's Reborn Tools Settings, and kept within a draft's limits (`RebornDraft.limits`, from the connector's
+  `DraftLimits`) while its save is played: mods read `value`/`on?`, never the file; and `RebornTools`, the optional
+  updater); each other file is one feature that a player can delete. A setting's name (its tag) is also how the
+  draft bot's `/fairplay tools:` names it (poke-drafter's `datasets/reborn/dataset.yaml`, `signed_patches:
+  reborn-tools: settings:`): never rename one, and list a new one there.
 - `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update packages: the
   signed one the updater installs, and the unsigned one 1.0.x's updater reads (`tests/support/updater_1_0.rb`), which
   every release keeps publishing so those installs reach a signed version.
