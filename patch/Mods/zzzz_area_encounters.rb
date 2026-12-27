@@ -2,6 +2,8 @@
 # map the player is on, by method: walking (each time-of-day table its own page), surfing, cave, each rod, Headbutt and
 # Rock Smash. Every method the map has gets a page, and the ones that apply from the spot the player stands on right
 # now (the hour, the water or tree they face) are marked. Nothing about encounters changes.
+# With a draft in force through the draft connector, each icon carries the connector's mark: a gold check on a drafted
+# species, a red X on an undrafted one (or only one of them, or none, by the player's Draft Checks choice in Options).
 #
 # Which table applies where mirrors the game, so keep these in step with it:
 #  - walking and surfing: PokemonEncounters#pbEncounterType, #isEncounterPossibleHere? and #pbGenerateEncounter's
@@ -131,6 +133,13 @@ module AreaEncounters
       list.each_with_index.sort_by { |e, i| [-e.chance, i] }.map(&:first)
     end
 
+    # The draft connector's mark picture for an entry (DraftMarks.mark: the player's choice of checks, red X's, both or
+    # none), or nil without the connector or a draft in force.
+    def draft_mark(entry)
+      return nil unless RebornDraft.in_force? && defined?(DraftMarks) && DraftMarks.respond_to?(:mark)
+      DraftMarks.mark(RebornDraft.drafted?(entry.species, entry.form))
+    end
+
     def form_of(species, time)
       data = $cache.pkmn[species]
       code = data && data.formInit
@@ -167,6 +176,7 @@ class Scene_AreaEncounters
   WHITE = Color.new(248, 248, 248)
   SHADOW = Color.new(40, 40, 40)
   GOLD = Color.new(248, 208, 80)
+  MARK_AT = [42, 44]   # the draft mark in the icon's 64x64 frame: bottom right, where the connector puts it in the PC
   COUNTER_X = 396   # the background's own "BACK" badge fills the top right corner, so the page count sits left of it
 
   def initialize(return_index = 0)
@@ -174,6 +184,7 @@ class Scene_AreaEncounters
   end
 
   def main
+    RebornDraft.soon
     @pages = AreaEncounters.pages
     @page = @pages.index(&:now) || 0
     @row = 0
@@ -267,6 +278,8 @@ class Scene_AreaEncounters
     icon = pbIconBitmap(entry.species, entry.form)
     bitmap.blt(x, y, icon, Rect.new(0, 0, 64, 64))
     icon.dispose
+    mark = AreaEncounters.draft_mark(entry)
+    pbDrawImagePositions(bitmap, [[mark, x + MARK_AT[0], y + MARK_AT[1], 0, 0, -1, -1]]) if mark
   end
 end
 
