@@ -1,5 +1,7 @@
-# Item Move: a "Move" entry in the party screen's Item menu (Use / Give / Take / Move). It sends the chosen
-# Pokémon's held item straight to another party Pokémon, and if that one holds an item the two swap. Nothing passes
+# Item Move: a "Move" entry in the party screen's Item menu (Use / Give / Take / Move), and in the PC's Item command
+# on a Pokémon that holds something (Take / Move / Cancel; the target is picked with the box cursor, in any box or the
+# party tab). It sends the chosen Pokémon's held item straight to another Pokémon, and if that one holds an item the
+# two swap. Nothing passes
 # through the Bag, so no item can be lost or duplicated, and the Bag's capacity never matters.
 #
 # The game's own limits hold on both sides: Eggs can't hold items, Mail stays where it is (taking it loses the
@@ -11,7 +13,8 @@ module ItemMove
   Z_CRYSTAL = "Z-Crystals can't be moved. Take it back to the Bag and give it again.".freeze
 
   class << self
-    attr_accessor :screen   # { screen:, scene:, party:, id: } while the party screen's Item menu is open
+    attr_accessor :screen   # the Move context while the party screen's Item menu is open
+    attr_accessor :box      # { screen:, pokemon: } while the PC's Item command is open
 
     # Why `item` can't go to `receiver`, or nil.
     def refusal(item, receiver)
@@ -23,37 +26,55 @@ module ItemMove
       nil
     end
 
-    # Runs the Move command for the Pokémon at `id`. Returns true if items moved.
+    # Runs the Move command. `ctx` is what the screen it was started from provides: :from (the Pokémon whose item
+    # moves), :display (shows a message), :intro (before choosing), :pick (the Pokémon chosen as target, :again for a
+    # pick that isn't one, nil when backed out) and :refresh (redraws the screen). Returns true if items moved.
     def run(ctx)
-      scene = ctx[:scene]
-      party = ctx[:party]
-      from = party[ctx[:id]]
-      return say(scene, _INTL("{1} isn't holding anything.", from.name)) unless from.item
-      return say(scene, _INTL("Mail can't be moved. Take it off first.")) if from.mail
-      return say(scene, Z_CRYSTAL) if pbIsZCrystal?(from.item)
+      from = ctx[:from]
+      return say(ctx, _INTL("{1} isn't holding anything.", from.name)) unless from.item
+      return say(ctx, _INTL("Mail can't be moved. Take it off first.")) if from.mail
+      return say(ctx, Z_CRYSTAL) if pbIsZCrystal?(from.item)
 
-      scene.pbSetHelpText(_INTL("Move to which Pokémon?"))
+      ctx[:intro].call
       loop do
-        scene.pbPreSelect(ctx[:id])
-        to_id = scene.pbChoosePokemon(true)
-        return false if to_id.nil? || to_id < 0
-        next say(scene, _INTL("Choose a different Pokémon.")) if to_id == ctx[:id]
+        to = ctx[:pick].call
+        return false if to.nil?
+        next if to == :again
+        next say(ctx, _INTL("Choose a different Pokémon.")) if to.equal?(from)
 
-        to = party[to_id]
         reason = problem(from, to)
-        next say(scene, reason) if reason
+        next say(ctx, reason) if reason
 
-        exchange(scene, from, to)
-        scene.pbRefreshSingle(ctx[:id])
-        scene.pbRefreshSingle(to_id)
+        exchange(ctx, from, to)
+        ctx[:refresh].call
         return true
       end
     end
 
+    # Move from the PC: the target is picked with the box cursor (any box, or the party tab).
+    def run_in_box(ctx)
+      screen = ctx[:screen]
+      scene = screen.scene
+      storage = screen.storage
+      run(
+        from: ctx[:pokemon],
+        display: ->(text) { screen.pbDisplay(text) },
+        intro: -> { screen.pbDisplay(_INTL("Choose the Pokémon to move the item to.")) },
+        pick: lambda {
+          chosen = scene.pbSelectBox(storage.party)
+          next nil if chosen.nil?                                  # backed out
+          next :again unless chosen.is_a?(Array) && chosen.length == 2 && chosen[0] >= -1   # shortcut key, box name, ...
+
+          storage[chosen[0], chosen[1]] || :again
+        },
+        refresh: -> { scene.pbHardRefresh }
+      )
+    end
+
     private
 
-    def say(scene, text)
-      scene.pbDisplay(text)
+    def say(ctx, text)
+      ctx[:display].call(text)
       false
     end
 
@@ -65,17 +86,17 @@ module ItemMove
       refusal(to.item, from)
     end
 
-    def exchange(scene, from, to)
+    def exchange(ctx, from, to)
       given = from.item
       taken = to.item
       from.setItem(taken)
       to.setItem(given)
       [from, to].each { |mon| refit(mon) }
       if taken
-        scene.pbDisplay(_INTL("{1} and {2} swapped items. {1} now holds {3} and {2} holds {4}.",
-                              from.name, to.name, getItemName(taken), getItemName(given)))
+        ctx[:display].call(_INTL("{1} and {2} swapped items. {1} now holds {3} and {2} holds {4}.",
+                                 from.name, to.name, getItemName(taken), getItemName(given)))
       else
-        scene.pbDisplay(_INTL("{1} gave its {2} to {3}.", from.name, getItemName(given), to.name))
+        ctx[:display].call(_INTL("{1} gave its {2} to {3}.", from.name, getItemName(given), to.name))
       end
     end
 
@@ -102,7 +123,19 @@ end
 
 # Remembers which Pokémon the Item menu is for. The scene below only sees the list of commands.
 RebornHook.around('PokemonScreen', :itemMenu, :item_move) do |game, id, pkmn|
-  ItemMove.screen = { scene: @scene, party: @party, id: id }
+  scene = @scene
+  party = @party
+  ItemMove.screen = {
+    from: pkmn,
+    display: ->(text) { scene.pbDisplay(text) },
+    intro: -> { scene.pbSetHelpText(_INTL("Move to which Pokémon?")) },
+    pick: lambda {
+      scene.pbPreSelect(id)
+      to_id = scene.pbChoosePokemon(true)
+      to_id.nil? || to_id < 0 ? nil : party[to_id]
+    },
+    refresh: -> { party.each_index { |i| scene.pbRefreshSingle(i) } }
+  }
   begin
     game.call(id, pkmn)
   ensure
@@ -123,4 +156,29 @@ RebornHook.around('PokemonScreen_Scene', :pbShowCommands, :item_move) do |game, 
 
   ItemMove.run(ctx)
   shown.length - 1
+end
+
+# The PC's Item command on a Pokémon that holds something asks "Take this X?" (Yes/No). While that one question is
+# open it becomes Take / Move / Cancel; the game's own Take code still runs on Take.
+RebornHook.around('PokemonStorageScreen', :pbItem, :item_move) do |game, selected, heldpoke|
+  pokemon = heldpoke || @storage[selected[0], selected[1]]
+  ItemMove.box = { screen: self, pokemon: pokemon }
+  begin
+    game.call(selected, heldpoke)
+  ensure
+    ItemMove.box = nil
+  end
+end
+
+RebornHook.around('PokemonStorageScreen', :pbConfirm, :item_move) do |game, text|
+  ctx = ItemMove.box
+  pokemon = ctx && ctx[:pokemon]
+  next game.call(text) unless pokemon && pokemon.item && text == _INTL("Take this {1}?", getItemName(pokemon.item))
+
+  choice = pbShowCommands(_INTL("Do what with the {1}?", getItemName(pokemon.item)),
+                          [_INTL("Take"), _INTL("Move"), _INTL("Cancel")])
+  next true if choice == 0
+
+  ItemMove.run_in_box(ctx) if choice == 1
+  false
 end
