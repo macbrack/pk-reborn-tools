@@ -687,15 +687,21 @@ module Unlocks
 
     def givers
       found = Hash.new { |h, k| h[k] = [] }
-      live_maps.each do |id, events|
+      gift_events.each do |id, eid, keys|
         sec = map_section(id)
-        next unless sec
-        events.each do |eid, scripts|
-          keys = scripts.join("\n").scan(GIVES).flatten.uniq
-          keys.each { |key| found[key.to_sym] << [id, eid, sec, false, keys.size] }
-        end
+        keys.each { |key| found[key] << [id, eid, sec, false, keys.size] } if sec
       end
       found
+    end
+
+    # [map id, event id, item keys] of every live event that gives items.
+    def gift_events
+      @gift_events ||= live_maps.flat_map do |id, events|
+        events.filter_map do |eid, scripts|
+          keys = scripts.join("\n").scan(GIVES).flatten.uniq.map(&:to_sym)
+          [id, eid, keys] unless keys.empty?
+        end
+      end
     end
 
     # Each guide line takes the giving event it means as its spots, so a place the guide names one way ("Victory over
@@ -706,7 +712,7 @@ module Unlocks
     # Climb); a find whose named event an earlier line already took is that line again ("Climbin' in Tanzan Depths"
     # after the sheet's Tanzan Depths) and goes. Then each find left takes the free event whose map opens
     # closest to its badge, within one, on a map that shares a word with it (the Victory Road Pokemon Center), else any
-    # (a quest's reward; Victory Road's puzzles, a badge after its maps open). [] when none: the arrow looks for it.
+    # (a quest's reward; Victory Road's puzzles, a badge after its maps open). [] when none: `locate` fills it later.
     COUNTER = 3
 
     def claim(stalls, finds)
@@ -858,50 +864,45 @@ module Unlocks
       end
     end
 
-    def stock(map_names)
-      ids = live_maps.keys.select { |id| map_names.include?(Unlocks.norm(@game.map_name(id))) }
-      ids.flat_map do |id|
-        @game.maps[id].flat_map do |_, scripts|
-          scripts.flat_map { |s| s.scan(/pbPokemonMart\(\[([^\]]*)\]/m).flat_map { |(list)| list.scan(/:(\w+)/).flatten } }
-        end
-      end.map(&:to_sym).select { |k| @game.items.key?(k) }.uniq
-    end
-
-    # Each sticker opens a floor of the Obsidia Department Store; the floor's stock is read from its map.
+    # Each sticker opens a floor of the Obsidia Department Store; the floor's stock is read from its map's marts, which
+    # are its spots.
     def floors
       Unlocks.rows('e19_stickers.csv').each do |row|
         section = Unlocks.section(row['Before Gym'])
         floor = row['Floor'].strip
         names = [Unlocks.norm("Department Store #{floor}")]
-        names << Unlocks.norm('Department Store 2F') << Unlocks.norm('Department Store') if floor == '2F'
-        goods = stock(names)
+        names << Unlocks.norm('Department Store') if floor == '2F'
+        marts = mart_events.select { |id, _, _| names.include?(Unlocks.norm(@game.map_name(id))) }
+        goods = marts.flat_map(&:last).select { |k| @game.items.key?(k) }.uniq
         @notes << "no stock found for the Department Store #{floor}" if goods.empty?
         add(section[0], :floor, floor, Unlocks.blank(row['Location']),
-            "#{row['Sticker'].strip}: #{Unlocks.blank(row['Notes'])}", goods, section[1])
+            "#{row['Sticker'].strip}: #{Unlocks.blank(row['Notes'])}", goods, section[1],
+            marts.map { |id, eid, _| [id, eid] })
       end
     end
 
-    # Mining spots per place and badge: a place's maps (Tanzan Depths has six) make one line with their spots added up.
+    # Mining spots per place and badge: a place's maps (Tanzan Depths has six) make one line with their spots added up,
+    # the mining events its spots.
     def mining
-      spots = Hash.new(0)
+      spots = Hash.new { |h, k| h[k] = [] }
       live_maps.each do |id, events|
-        count = events.count { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }
-        next if count.zero?
+        found = events.select { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }.map { |eid, _| [id, eid] }
+        next if found.empty?
         sec = map_section(id)
         unless sec
-          @notes << "mining spots on an unplaced map: #{@game.map_name(id)} (#{count})"
+          @notes << "mining spots on an unplaced map: #{@game.map_name(id)} (#{found.size})"
           next
         end
-        spots[[@game.map_name(id).sub(FLOOR, ''), *sec]] += count
+        spots[[@game.map_name(id).sub(FLOOR, ''), *sec]].concat(found)
       end
-      spots.each { |(name, badges, after), count| add(badges, :mining, name, nil, nil, count, after) }
+      spots.each { |(name, badges, after), list| add(badges, :mining, name, nil, nil, list.size, after, list) }
       @unplaced.each_key { |id| @notes << "map not placed (add it to places.csv): #{id} #{@game.map_name(id)}" }
     end
 
-    # Each entry's spots, for the Guide's arrow, where the lists didn't already give them (tutors, trades and most
-    # items carry their own): the map events that hand an item or TM over (a ball, a gift, a shop that stocks it; the
-    # ones at the entry's place when any are), the shop events whose stock a walkthrough shop's goods match best, a
-    # Department Store floor's shops, and a place's mining spots.
+    # Each entry's spots, for the Guide's arrow, where the lists didn't already give them (tutors, trades, floors,
+    # mining and most items carry their own): the map events that hand an item or TM over (a ball, a gift, a shop that
+    # stocks it; the ones at the entry's place when any are), and the shop events whose stock a walkthrough shop's
+    # goods match best.
     def locate
       @entries.each do |e|
         next unless (e.spots || []).empty?
@@ -909,8 +910,6 @@ module Unlocks
           case e.kind
           when :item, :tm then at_place(sources[e.key], e.place)
           when :shop then shop_spots(e.extra.map(&:first), e.place)
-          when :floor then mart_events.select { |id, _, _| floor_map?(id, e.key) }.map { |id, eid, _| [id, eid] }
-          when :mining then mining_spots(e.key)
           else []
           end
       end
@@ -920,11 +919,7 @@ module Unlocks
     def sources
       @sources ||= begin
         found = Hash.new { |h, k| h[k] = [] }
-        live_maps.each do |id, events|
-          events.each do |eid, scripts|
-            scripts.join("\n").scan(GIVES).flatten.uniq.each { |key| found[key.to_sym] << [id, eid] }
-          end
-        end
+        gift_events.each { |id, eid, keys| keys.each { |key| found[key] << [id, eid] } }
         mart_events.each { |id, eid, stock| stock.each { |key| found[key] << [id, eid] unless found[key].include?([id, eid]) } }
         found
       end
@@ -972,19 +967,6 @@ module Unlocks
           named = scripts.flat_map { |s| s.scan(/:([A-Z][A-Z0-9_]*)\b/).flatten }.uniq.map(&:to_sym)
           [[id, eid], named] unless named.empty?
         end
-      end
-    end
-
-    def floor_map?(id, floor)
-      names = [Unlocks.norm("Department Store #{floor}")]
-      names << Unlocks.norm('Department Store') if floor == '2F'
-      names.include?(Unlocks.norm(@game.map_name(id)))
-    end
-
-    def mining_spots(place)
-      live_maps.flat_map do |id, events|
-        next [] unless Unlocks.norm(@game.map_name(id).sub(FLOOR, '')) == Unlocks.norm(place)
-        events.select { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }.map { |eid, _| [id, eid] }
       end
     end
   end
