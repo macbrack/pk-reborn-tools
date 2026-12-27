@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.0 - 2026-12-27
+- Guide: "Show the way" on an item, TM, tutor, trade, shop, Department Store floor or mining spot puts an arrow beside you that points along the shortest walk to the nearest place you can still get it, across maps, with the steps left at the top of the screen. It only uses Surf, Rock Climb, Cut and the like once you can, skips balls you've already picked up, leads only to the area around hidden items, and stops when you get the item or pick "Stop showing the way" at the top of the Guide.
+
 ## 1.21.1 - 2026-12-27
 - Guide: an item you can get in more than one place (a Focus Sash is found in several places and sold in the Department Store and the Nightclub) is now listed under each badge that opens one, including the item balls and gifts no guide names, and pressing A on it lists every place among the badges shown. All current shows it once, with how many more places there are.
 
