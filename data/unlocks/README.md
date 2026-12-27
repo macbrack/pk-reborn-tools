@@ -21,6 +21,13 @@ map event that teaches is one tutor, never listed before its map opens; the tuto
 Copyright (c) 2026 BIGJRA under the MIT Non-AI Amendment License, so the built file carries that notice; it is read,
 never copied into this repo.
 
+Each entry the Guide's arrow can lead to carries `spots`, the map events that stand for it, read from the maps: the
+events that hand an item or TM over (a ball, a gift, a mart that stocks it), a tutor's or trade's own events, the marts
+whose stock best matches a walkthrough shop (at least half its goods; the ones at the shop's own place when several
+match; for a shop no mart matches, the counters that hand its goods over by script), a Department Store floor's marts
+and a place's mining spots. An entry nothing in the maps stands for (the Game Corner's coin counter) has none and
+offers no arrow.
+
 Hand-kept fixes, each a row the tool can't work out:
 - `names.csv`: a sheet's spelling and the game's key for it (Stomping Tantrum is STOMPINGTANTRUM, "Stomp Tantrum" in
   the game).

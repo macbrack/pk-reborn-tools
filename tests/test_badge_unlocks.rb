@@ -32,6 +32,23 @@ def pbDrawTextPositions(bitmap, text); text.each { |t| $drawn << [t[0], t[1], t[
 BADGEFORCUT = 1
 BADGEFORSURF = 3
 LEVELCAPS = [20, 25, 35, 40, 45].freeze
+def pbPlayDecisionSE; end
+
+# The Guide arrow as the Guide sees it: started with a line's way, stopped, asked whether it's on.
+module GuideArrow
+  Target = Struct.new(:name, :spots)
+  class << self
+    attr_reader :target, :started
+
+    def start(name, spots, **options)
+      @target = Target.new(name, spots)
+      @started = [name, spots, options]
+    end
+
+    def stop = @target = nil
+    def active? = !@target.nil?
+  end
+end
 
 load_core
 load_mod('zzzz_badge_unlocks')
@@ -43,7 +60,7 @@ class BadgeUnlocksTest < Minitest::Test
       entries: [
         [0, :area, "Grand Hall", nil, nil, nil, nil],
         [1, :area, "Obsidia Ward", nil, nil, nil, nil],
-        [1, :tm, :TM57, "Julia's gym", nil, nil, nil],
+        [1, :tm, :TM57, "Julia's gym", nil, nil, nil, [[38, 4]]],
         [1, :tutor, :SNORE, "OTS Move Tutor 1", "$500", "Onyx Trainers' School", nil],
         [1, :tutor, :BIND, "OTS Move Tutor 1", "$500", "Onyx Trainers' School", nil],
         [1, :item, :FIRESTONE, "The Magma Gang Route", nil, nil, "after Corey"],
@@ -80,6 +97,7 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   def teardown
+    GuideArrow.stop
     Dir.chdir(@was)
     FileUtils.remove_entry(@dir)
   end
@@ -257,8 +275,9 @@ class BadgeUnlocksTest < Minitest::Test
     tms = category(1, "TMs")
     details = scene.send(:open, tms.first)
     assert_equal "Charge Beam", details.title
-    assert_equal ["Type: Electric", "Category: Special", "Power: 50", "Accuracy: 90", "PP: 10"], details.rows.map(&:text)
-    assert_equal ["May raise Sp. Atk."], details.rows.first.detail
+    assert_equal ["Show the way", "Type: Electric", "Category: Special", "Power: 50", "Accuracy: 90", "PP: 10"],
+                 details.rows.map(&:text)
+    assert_equal ["May raise Sp. Atk."], details.rows[1].detail
     tutor = category(1, "Move tutors").first
     assert_equal ["Onyx Trainers' School", "Teaches Snore, Bind"], tutor.detail
     snore = scene.send(:open, scene.send(:open, tutor).rows.first)
@@ -306,5 +325,41 @@ class BadgeUnlocksTest < Minitest::Test
     assert_includes trades[1].detail, "Gives one of: Tauros (form 1), Tauros (form 2)"
     assert_equal ["Greg: Bibarel for Munna"], BadgeUnlocks.search("munna").map(&:text)
     assert_equal [[413, 47], [413, 49]], BadgeUnlocks.data[:entries].find { |e| e.key == "Howard" }.spots
+  end
+
+  # A line whose places the Guide knows opens "Show the way" first; the arrow then runs until the player stops it from
+  # the top of the badge list.
+  def test_show_the_way_starts_the_arrow_and_the_badge_list_stops_it
+    tm = category(1, "TMs").first
+    assert_equal({ name: "TM57", spots: [[38, 4]], needle: ":TM57", item: :TM57 }, tm.way)
+    assert_nil category(1, "Items").first.way   # no places known: nothing to show
+
+    scene = Scene_BadgeUnlocks.new
+    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
+    scene.instance_variable_set(:@views, [scene.send(:badge_view)])
+    details = scene.send(:open, tm)
+    assert_equal ["Show the way", "Type: Electric"], details.rows.first(2).map(&:text)
+    scene.instance_variable_get(:@views) << details
+    scene.send(:act, details.rows.first)
+    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false }], GuideArrow.started
+    assert_equal ["Showing the way", true], [details.rows.first.text, details.rows.first.done]
+    assert_equal "Showing the way", scene.send(:open, tm).rows.first.text
+
+    view = scene.send(:badge_view)
+    assert_equal ["Stop showing the way", ["TM57"]], [view.rows.first.text, view.rows.first.detail]
+    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text   # still on the newest badge
+    scene.instance_variable_set(:@views, [view])
+    scene.send(:act, view.rows.first)
+    refute GuideArrow.active?
+    assert_equal "Search", scene.instance_variable_get(:@views)[0].rows.first.text
+  end
+
+  def test_a_shop_or_tutor_with_known_places_opens_its_way_before_its_stock
+    BadgeUnlocks.data[:entries].find { |e| e.key == "Onyx Arcade" }.spots = [[100, 2]]
+    shop = category(1, "Shops").first
+    stock = Scene_BadgeUnlocks.new.send(:open, shop)
+    assert_equal ["Show the way", "Fire Stone - 2100"], stock.rows.first(2).map(&:text)
+    assert_equal 4, stock.rows.size
+    assert_equal 3, shop.goods.size   # the shop's own list is left as it was
   end
 end
