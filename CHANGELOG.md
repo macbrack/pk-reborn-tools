@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.24.0 - 2026-12-27
+- Guide: your registered-item button turns the arrow on and off for the line you're on, without opening it. It follows however you have that button bound. "Show the way" now reads "Stop showing the way" while it's on, and picking it again stops the arrow.
+
 ## 1.23.0 - 2026-12-27
 - The Guide now opens with your main story step: what to do next and where (who to talk to, where to head, or where to search), with the episode and walkthrough section. It shows only the step you're on.
 - **Show the way** works on the story step too: the arrow leads to the people or place, and ends by itself once the story moves on.
