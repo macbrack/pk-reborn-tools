@@ -12,7 +12,7 @@ class BuildTest < Minitest::Test
                   'patch/Graphics/Pictures/Pokegear/pokegearGuide.png',
                   'patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png', 'patch/Mods/zzzz_0_reborn_tools.rb',
                   'patch/Mods/zzzz_area_encounters.rb', 'patch/Mods/zzzz_badge_unlocks.rb', 'patch/Mods/zzzz_breeder.rb', 'patch/Mods/zzzz_candy_multiplier.rb',
-                  'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_gun.rb',
+                  'patch/Mods/zzzz_draft_boxes.rb', 'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_gun.rb',
                   'patch/Mods/zzzz_incubator_utilities.rb', 'patch/Mods/zzzz_item_move.rb', 'patch/Mods/zzzz_magnetic_lure.rb',
                   'patch/Mods/zzzz_pokegear_healer.rb', 'patch/Mods/zzzz_power_items.rb'], Build.files
   end
