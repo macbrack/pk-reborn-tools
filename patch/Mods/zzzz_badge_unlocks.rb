@@ -1,7 +1,7 @@
 # Guide: a Pokégear guide to what each badge opens up. Under each badge: the new areas, field moves, the level cap,
 # TMs, move tutors and their moves, items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
 # shops, Department Store floors and mining spots; "All current" puts together everything the badges the player has
-# open; a search covers all of it, and any move opens its details from the game's own move data (AllGen's changes
+# open; a search covers all of it, and any move or item opens its details from the game's own data (AllGen's changes
 # included).
 #
 # Spoilers: only the badges the player has and the next one are shown or searched; the post-game once they have all
@@ -21,9 +21,9 @@ module BadgeUnlocks
 
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
-  # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move whose
-  # details the line opens.
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, keyword_init: true)
+  # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move and `item`
+  # an item whose details the line opens (a TM opens its move).
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, keyword_init: true)
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
 
   class << self
@@ -105,7 +105,7 @@ module BadgeUnlocks
         categories(group).flat_map do |label, rows|
           rows.select { |row| text_of(row).downcase.include?(words) }.map do |row|
             Row.new(text: row.text, detail: ["#{title(group)} · #{label}"] + row.detail, done: row.done,
-                    goods: row.goods, move: row.move)
+                    goods: row.goods, move: row.move, item: row.item)
           end
         end
       end
@@ -130,6 +130,18 @@ module BadgeUnlocks
       [lines, field(data, :desc)]
     end
 
+    # An item's details as the running game has them: [label, value] lines (how many the player has, its price), then
+    # its description.
+    def item_info(key)
+      data = item(key)
+      return [[], nil] unless data
+      price = field(data, :price).to_i
+      lines = [[_INTL("In your bag"), $PokemonBag ? $PokemonBag.pbQuantity(key).to_s : "0"]]
+      lines << [_INTL("Price"), "$#{price}"] if price > 0
+      desc = respond_to?(:getItemDescription, true) ? getItemDescription(key) : field(data, :desc)
+      [lines, desc]
+    end
+
     private
 
     def row_for(entry)
@@ -149,7 +161,7 @@ module BadgeUnlocks
                 move: entry.key)
       when :item
         return nil unless item(entry.key)
-        Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key))
+        Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key), item: entry.key)
       when :shop
         Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra))
       when :floor
@@ -183,7 +195,7 @@ module BadgeUnlocks
         name = key.is_a?(Symbol) ? (item(key) ? getItemName(key) : nil) : key
         next unless name
         Row.new(text: price ? "#{name} - #{price}" : name, detail: [], done: key.is_a?(Symbol) && owned?(key),
-                move: key.is_a?(Symbol) ? tm_move(key, name) : nil)
+                move: key.is_a?(Symbol) ? tm_move(key, name) : nil, item: key.is_a?(Symbol) ? key : nil)
       end
     end
 
@@ -334,7 +346,15 @@ class Scene_BadgeUnlocks
     return row.open.call if row.open
     return View.new(row.text, row.goods, 0, 0, _INTL("Nothing listed.")) if row.goods
     return move_view(row.move) if row.move
+    return item_view(row.item) if row.item
     nil
+  end
+
+  # An item's count in the bag and price, its description below.
+  def item_view(key)
+    lines, desc = BadgeUnlocks.item_info(key)
+    rows = lines.map { |label, value| BadgeUnlocks::Row.new(text: "#{label}: #{value}", detail: [desc].compact) }
+    View.new(getItemName(key), rows, 0, 0, _INTL("This game has no such item."))
   end
 
   # A move's type, category, power, accuracy and PP, one a line, its description below whichever is picked.
@@ -371,7 +391,7 @@ class Scene_BadgeUnlocks
       color = row.next ? GOLD : (row.done ? GREY : WHITE)
       fits = bitmap.text_size(row.text).width <= ROW_W
       (fits ? text : small) << [row.text, 20, fits ? y : y + 4, 0, color, SHADOW]   # long shop names: small font
-      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move
+      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item
     end
     pbDrawTextPositions(bitmap, text)
     pbSetSmallFont(bitmap)
