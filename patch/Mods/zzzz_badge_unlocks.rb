@@ -91,6 +91,7 @@ module BadgeUnlocks
         rows[entry.kind] << row if row
       end
       rows[:tutor] = tutors(rows[:tutor])
+      rows[:item] = one_line_each(rows[:item]) if group == :current
       badges = group == :current ? (1..[earned, ALL].min).to_a : [group].grep(Integer)
       badges.each { |badge| rows[:field].concat(field_moves(badge)) }
       cap = level_cap(group == :current ? earned : group) if group.is_a?(Integer) || group == :current
@@ -131,16 +132,26 @@ module BadgeUnlocks
       [lines, field(data, :desc)]
     end
 
-    # An item's details as the running game has them: [label, value] lines (how many the player has, its price), then
-    # its description.
+    # An item's details as the running game has them: [label, value] lines (how many the player has, its price), its
+    # description, then every place it can be got among the badges shown, as [badge, entry].
     def item_info(key)
       data = item(key)
-      return [[], nil] unless data
+      return [[], nil, []] unless data
       price = field(data, :price).to_i
       lines = [[_INTL("In your bag"), $PokemonBag ? $PokemonBag.pbQuantity(key).to_s : "0"]]
       lines << [_INTL("Price"), "$#{price}"] if price > 0
       desc = respond_to?(:getItemDescription, true) ? getItemDescription(key) : field(data, :desc)
-      [lines, desc]
+      shown = groups
+      places = self.data[:entries].filter_map do |entry|
+        group = group_of(entry)
+        [group, entry] if entry.kind == :item && entry.key == key && shown.include?(group)
+      end
+      [lines, desc, places]
+    end
+
+    # "3: Cocoon: Onyx Arcade", a place an item can be got, for its page.
+    def place_line(group, entry)
+      Row.new(text: "#{short(group)}: #{entry.place}", detail: lines(entry), next: next_badge?(group))
     end
 
     private
@@ -196,6 +207,17 @@ module BadgeUnlocks
     def mon_name(species, form = 0)
       name = respond_to?(:getMonName, true) ? getMonName(species, form) : nil
       name.to_s.empty? ? species.to_s.capitalize : name
+    end
+
+    # All current's items: one line per item, the first place it's got, with how many more there are (its page lists
+    # them all).
+    def one_line_each(rows)
+      rows.group_by(&:item).map do |_, same|
+        first = same.first
+        next first if same.size == 1
+        more = same.size == 2 ? _INTL("And 1 more place") : _INTL("And {1} more places", same.size - 1)
+        Row.new(text: first.text, detail: first.detail + [more], done: first.done, item: first.item)
+      end
     end
 
     # Move tutors as the player meets them: one line per tutor, which opens the moves it teaches.
@@ -372,10 +394,11 @@ class Scene_BadgeUnlocks
     nil
   end
 
-  # An item's count in the bag and price, its description below.
+  # An item's count in the bag and price, its description below, then every place to get it in the badges shown.
   def item_view(key)
-    lines, desc = BadgeUnlocks.item_info(key)
+    lines, desc, places = BadgeUnlocks.item_info(key)
     rows = lines.map { |label, value| BadgeUnlocks::Row.new(text: "#{label}: #{value}", detail: [desc].compact) }
+    rows.concat(places.map { |group, entry| BadgeUnlocks.place_line(group, entry) })
     View.new(getItemName(key), rows, 0, 0, _INTL("This game has no such item."))
   end
 

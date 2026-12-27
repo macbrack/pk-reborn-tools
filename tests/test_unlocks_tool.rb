@@ -215,4 +215,65 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [[], %i[TOGEPI AZURILL], true], trades['Orlon'][2]
     assert_empty b.problems
   end
+
+  # An item is listed at every place it can be got, once a place, each under its own badge.
+  class ItemGame < FakeGame
+    GIVERS = { 40 => ['Grand Stairway B2F', 3], 41 => ['Calcenon City', 74], 42 => ['Victory Road Pokemon Center', 3],
+               43 => ['Nightclub', 5], 44 => ['Spinel Town', 9], 45 => ['Teknite Ridge', 19] }.freeze
+    INSIDE = { 42 => 'Labradorra City', 43 => 'Obsidia Ward' }.freeze
+    def items; { FOCUSSASH: { battlehold: true }, POTION: {} }; end
+    REGION = 99   # Reborn, which every map sits in
+    def maps; GIVERS.to_h { |id, (_, eid)| [id, [[eid, ['Kernel.pbItemBall(:FOCUSSASH)'], 1, 1]]] }.merge(REGION => []); end
+    def map_name(id); id == REGION ? 'Reborn' : GIVERS[id][0]; end
+    def region?(id); id == REGION; end
+    def names_up(id); [map_name(id), INSIDE[id], 'Reborn'].compact; end
+    def item(name)
+      key = super
+      items.key?(key) ? key : nil
+    end
+  end
+
+  def test_an_item_is_listed_at_every_place_it_can_be_got
+    find = Unlocks::Walkthrough::Find
+    stall = Unlocks::Walkthrough::Stall
+    walk = Struct.new(:finds, :shops, :tutors).new(
+      [find.new(2, nil, 'The Grand Stairway', 'Focus Sash'), find.new(14, nil, 'Greater Tourmaline Desert', 'Focus Sash'),
+       find.new(15, nil, 'The Grand Stairway', 'Focus Sash'), find.new(3, nil, 'Somewhere', 'Potion'),
+       find.new(18, nil, 'Victory over Victory Road', 'Focus Sash'), find.new(5, nil, 'A Shady Deal', 'Focus Sash'),
+       find.new(4, nil, 'Reborn Restoration Project', 'Focus Sash'),
+       find.new(5, 'after Aya', 'Spinel Town', 'Focus Sash'), find.new(16, nil, "Climbin' at Teknite Ridge", 'Focus Sash')],
+      [stall.new(18, 'post-game', 'Nightclub', 'Nightclub BP Rewards', [['Focus Sash', '5 BP']])], [])
+    b = Unlocks::Builder.new(ItemGame.new, walk)
+    b.define_singleton_method(:worth?) { |key| key == :FOCUSSASH }
+    sheets = Unlocks.method(:rows)
+    key_items = [{ 'Item' => 'Focus Sash', 'Location' => 'Teknite Ridge', 'Before Gym' => '015 - Titania', 'Hidden Item?' => 'N' }]
+    rows = { 'e19_key_items.csv' => key_items, 'allgen_items.csv' => [] }
+    Unlocks.stub(:rows, ->(file) { rows.fetch(file) { sheets.call(file) } }) do
+      b.send(:items)   # the walkthrough alone
+    end
+    # Each guide line claims the item ball it means, even under another name (Azer's reward is given in the Victory Road
+    # Pokemon Center), and by name before any line guesses by badge (the Spinel Town ball isn't A Shady Deal's), and never by the region every map is in. A line
+    # for a ball the sheet already has is that line again (Climbin' at Teknite Ridge). A shop claims no item ball, so
+    # the Nightclub's own is listed; so is Calcenon City's, which no guide names.
+    assert_equal [[14, 'Teknite Ridge', nil, [[45, 19]]], [2, 'The Grand Stairway', nil, [[40, 3]]],
+                  [4, 'Reborn Restoration Project', nil, []], [5, 'A Shady Deal', nil, []],
+                  [5, 'Spinel Town', nil, [[44, 9]]], [14, 'Greater Tourmaline Desert', nil, []],
+                  [18, 'Victory over Victory Road', nil, [[42, 3]]], [18, 'Nightclub BP Rewards', '5 BP', []],
+                  [10, 'Calcenon City', nil, [[41, 74]]], [1, 'Nightclub', nil, [[43, 5]]]],
+                 b.entries.map { |e| [e.badges, e.place, e.note, e.spots] }
+  end
+
+  # The walkthrough spells some places and items its own way: Seventh Street is the 7th Street map, and "Ability
+  # Capsules" the Ability Capsule.
+  def test_a_walkthrough_spelling_finds_the_game_s_place_and_item
+    b = builder
+    assert_equal b.send(:plain, '7th Street'), b.send(:plain, 'Seventh Street')
+    refute_equal b.send(:plain, '7th Street'), b.send(:plain, 'Seventeenth Street')
+    game = Unlocks::Game.allocate
+    game.instance_variable_set(:@aliases, {})
+    game.instance_variable_set(:@items, {})
+    game.instance_variable_set(:@item_by_name, { 'abilitycapsule' => [:ABILITYCAPSULE] })
+    assert_equal :ABILITYCAPSULE, game.item('Ability Capsules')
+    assert_nil game.item('Glass')
+  end
 end
