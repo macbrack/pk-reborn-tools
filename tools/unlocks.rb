@@ -96,7 +96,9 @@ module Unlocks
     def item(name)
       key = @aliases[Unlocks.norm(name)]
       return key if key && @items.key?(key)
-      @item_by_name[Unlocks.norm(name)]&.first
+      by_name = @item_by_name[Unlocks.norm(name)]&.first
+      return by_name if by_name || !name.to_s.end_with?('s')
+      item(name.to_s.chomp('s'))   # the walkthrough's "Ability Capsules"
     end
 
     # A TM sheet's number is the name the game shows: "57" is the item named TM57, "X3" the one named TMX3 (Reborn's
@@ -301,7 +303,7 @@ module Unlocks
     private
 
     def add(badges, kind, key, where, *rest)
-      @entries << Entry.new(badges, kind, key, kind == :area ? where : place(where), *rest)
+      (@entries << Entry.new(badges, kind, key, kind == :area ? where : place(where), *rest)).last
     end
 
     # Each place spelt one way across every list, so reading and search don't split it ("Onyx Trainer's School" and
@@ -630,11 +632,12 @@ module Unlocks
     # (Ability Capsules, Datachips, the early Itemfinder) keep their own sections; then every walkthrough mention (a
     # find, gift or shop), once a place; then the AllGen guide's items the walkthrough doesn't have, which it predates;
     # then every event that gives one and no line has claimed (an item ball or a gift no guide names), by its map.
-    # Each guide line claims the event it means, so a place the guide names one way ("Victory over Victory Road") and
-    # the game another (Victory Road Pokemon Center) is one line, carrying that event as its spot.
     def items
       @givers = givers
       placed = {}   # item key -> places already listed, by plain name
+      finds = []    # [entry, words] for each line that names a place it was found, to claim its event
+      stalls = []   # the same for each shop, by its own name, never its area's
+      sold = {}     # item key -> shops already listed, by plain name
       Unlocks.rows('e19_key_items.csv').each do |row|
         key = @game.item(row['Item'])
         section = Unlocks.section(row['Before Gym'])
@@ -645,15 +648,17 @@ module Unlocks
         note = [Unlocks.blank(row['Hidden Item?']) == 'Y' ? 'Hidden' : nil, Unlocks.blank(row['Notes'])].compact.join('. ')
         where = Unlocks.blank(row['Location'])
         (placed[key] ||= {})[plain(place(where))] = true
-        add(section[0], :item, key, where, note.empty? ? nil : note, nil, section[1], claim(key, section[0], [where]))
+        finds << [add(section[0], :item, key, where, note.empty? ? nil : note, nil, section[1], nil), [where].compact]
       end
       walk_items.each do |key, badges, after, where, note, area|
         next unless worth?(key)
-        seen = (placed[key] ||= {})
+        # A shop's name stays out of the places found, so an item ball on its map ("Nightclub") is still listed.
+        seen = area ? (sold[key] ||= {}) : (placed[key] ||= {})
+        placed[key] ||= {}
         next if seen[plain(place(where))]
-        spots = claim(key, badges, [where, area].compact, near: area.nil?)   # a shop claims only a seller it names
         seen[plain(place(where))] = true
-        add(badges, :item, key, where, note, nil, after, spots)
+        entry = add(badges, :item, key, where, note, nil, after, nil)
+        (area ? stalls : finds) << [entry, [where]]
       end
       Unlocks.rows('allgen_items.csv').each do |row|
         key = @game.item(row['Item'])
@@ -669,12 +674,13 @@ module Unlocks
           next
         end
         placed[key] = { plain(place(where)) => true }
-        add(at[0], :item, key, where, nil, nil, at[1], claim(key, at[0], [where].compact))
+        finds << [add(at[0], :item, key, where, nil, nil, at[1], nil), [where].compact]
       end
+      claim(stalls, finds)
       map_items(placed)
     end
 
-    # Item key -> the events that give it, each [map id, event id, map's section, claimed].
+    # Item key -> the events that give it, each [map id, event id, map's section, claimed, how many items it gives].
     GIVES = /(?:pbItemBall|pbReceiveItem|pbStoreItem)\(\s*:(\w+)/
 
     def givers
@@ -683,24 +689,70 @@ module Unlocks
         sec = map_section(id)
         next unless sec
         events.each do |eid, scripts|
-          scripts.join("\n").scan(GIVES).flatten.uniq.each { |key| found[key.to_sym] << [id, eid, sec, false] }
+          keys = scripts.join("\n").scan(GIVES).flatten.uniq
+          keys.each { |key| found[key.to_sym] << [id, eid, sec, false, keys.size] }
         end
       end
       found
     end
 
-    # The giving event a guide line means, claimed so no other line takes it: one on a map its words name that is open
-    # by a few badges after the line (a map can open long before its ball can be reached: Tanzan Depths opens at 6, its
-    # Focus Sash takes Rock Climb); else (a find, `near`) the unclaimed one whose map opens closest to the line's badge,
-    # within one. The same map's other parts (the desert's four, each under the last) go with it, never a renovated copy. [] when none: the arrow's own pass looks.
-    def claim(key, badges, words, near: true)
-      open = @givers[key].reject(&:last)
-      named = open.select { |id, _, sec| sec[0] <= badges + 3 && words.any? { |w| names?(w, id) } }
-      pick = named.min_by { |_, _, sec| (sec[0] - badges).abs }
-      pick ||= open.select { |_, _, sec| (sec[0] - badges).abs <= 1 }.min_by { |_, _, sec| (sec[0] - badges).abs } if near
-      return [] unless pick
-      place = @game.names_up(pick[0]).chunk_while { |a, b| a == b }.map(&:first)
-      open.select { |id, _| @game.names_up(id).chunk_while { |a, b| a == b }.map(&:first) == place }.each { |event| event[3] = true }.map { |id, eid| [id, eid] }
+    # Each guide line takes the giving event it means as its spots, so a place the guide names one way ("Victory over
+    # Victory Road") and the game another (Victory Road Pokemon Center) is one line. A shop takes only a counter (an
+    # event that hands out a choice of COUNTER or more items: the Nightclub's BP rewards) on a map its own name names,
+    # never an item ball in its area. Then every find takes an event on a map its words name, open by a few badges after
+    # it (a map can open long before its ball can be reached: Tanzan Depths opens at 6, its Focus Sash takes Rock
+    # Climb); a find whose named event an earlier line already took is that line again ("Climbin' in Tanzan Depths"
+    # after the sheet's Tanzan Depths) and goes. Then each find left takes the free event whose map opens
+    # closest to its badge, within one, on a map that shares a word with it (the Victory Road Pokemon Center), else any
+    # (a quest's reward; Victory Road's puzzles, a badge after its maps open). [] when none: the arrow looks for it.
+    COUNTER = 3
+
+    def claim(stalls, finds)
+      stalls.each do |entry, words|
+        entry.spots = named(entry, words).select { |*, count| count >= COUNTER }.first&.then { |pick| take(entry.key, pick) } || []
+      end
+      gone = {}.compare_by_identity
+      finds.each do |entry, words|
+        events = named(entry, words, taken: true)
+        pick = events.reject { |event| event[3] }.min_by { |_, _, sec| (sec[0] - entry.badges).abs }
+        if pick
+          entry.spots = take(entry.key, pick)
+        elsif events.any?
+          gone[entry] = true
+        end
+      end
+      finds.each do |entry, words|
+        next if entry.spots || gone[entry]
+        said = words.flat_map { |w| w.downcase.scan(/[a-z]{5,}/) }
+        free = @givers[entry.key].reject { |event| event[3] }
+        near = free.select do |id, _, (b, _)|
+          (b - entry.badges).abs <= 1 && @game.names_up(id).any? { |n| (n.downcase.scan(/[a-z]{5,}/) & said).any? }
+        end
+        near = free.select { |_, _, (b, _)| (b - entry.badges).abs <= 1 } if near.empty?
+        pick = near.min_by { |_, _, sec| (sec[0] - entry.badges).abs }
+        entry.spots = pick ? take(entry.key, pick) : []
+      end
+      @entries.reject! { |entry| gone[entry] }
+    end
+
+    # The events giving the line's item on maps its words name, open by a few badges after it; free ones only unless
+    # `taken`.
+    def named(entry, words, taken: false)
+      @givers[entry.key].select do |id, _, sec, took|
+        (taken || !took) && sec[0] <= entry.badges + 3 && words.any? { |w| names?(w, id) }
+      end
+    end
+
+    # The event and the same map's other parts (the desert's four, each under the last; never a renovated copy),
+    # marked taken, as spots.
+    def take(key, pick)
+      place = squeeze(@game.names_up(pick[0]))
+      @givers[key].select { |id, _, _, taken| !taken && squeeze(@game.names_up(id)) == place }
+                  .each { |event| event[3] = true }.map { |id, eid| [id, eid] }
+    end
+
+    def squeeze(names)
+      names.chunk_while { |a, b| a == b }.map(&:first)
     end
 
     # Whether a guide's words name the map or a place it sits in ("Upper Route 4" holds Route 4, above Charous
@@ -719,7 +771,7 @@ module Unlocks
       @givers.each do |key, events|
         next unless @game.items[key] && (placed.key?(key) || worth?(key))
         seen = (placed[key] ||= {})
-        events.reject(&:last).group_by { |id, _| map_label(id).sub(FLOOR, '') }.each do |where, list|
+        events.reject { |event| event[3] }.group_by { |id, _| map_label(id).sub(FLOOR, '') }.each do |where, list|
           base = plain(where.sub(/ \(renovated\)\z/, ''))
           next if seen.keys.any? { |listed| listed.include?(base) || (listed.size >= 5 && base.include?(listed)) }
           _, _, sec = list.min_by { |_, _, (b, a)| [b, a.to_s] }
@@ -730,9 +782,13 @@ module Unlocks
     end
 
     # A place's name for telling places apart: Unlocks.norm without a leading "the" ("The Nightclub" is the Nightclub
-    # Interior's place).
+    # Interior's place), a street's number as the game writes it (Seventh Street is the 7th Street map).
+    ORDINALS = %w[first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth
+                  fifteenth sixteenth seventeenth].each_with_index.to_h { |word, i| [word, "#{i + 1}#{%w[st nd rd][i] || 'th'}"] }
+    ORDINAL = /\A(#{ORDINALS.keys.sort_by { -_1.size }.join('|')})(?=street)/
+
     def plain(name)
-      Unlocks.norm(name).sub(/\Athe(?=.{5})/, '')
+      Unlocks.norm(name).sub(/\Athe(?=.{5})/, '').sub(ORDINAL) { ORDINALS[$1] }
     end
 
     # [item key, badges, after, place, note, area] for every mention in the walkthrough, finds and shops, in play order;
