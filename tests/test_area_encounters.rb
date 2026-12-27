@@ -273,6 +273,13 @@ class AreaEncountersTest < Minitest::Test
     assert_empty pages
   end
 
+  # A legendary's room or a house with one Pokémon standing in it has no encounter tables, only the static one.
+  def test_a_static_shows_on_a_map_without_encounter_data
+    $cache.mapdata.clear
+    $game_map.events[1] = static("pbWildBattle(:REGICE,45)", "pkmn_regice")
+    assert_equal [["Static Pokémon", [:REGICE]]], pages.map { |p| [p.title, p.entries.map(&:species)] }
+  end
+
   # Lycanroc's form follows the hour the page is about, not the hour the screen is opened.
   def test_forms_follow_the_pages_hour_and_random_ones_show_the_first
     $cache.pkmn = Pkmn.new(LYCANROC: Mon.new("proc { next 2 if PBDayNight.isDusk?(pbGetTimeNow)\n " \

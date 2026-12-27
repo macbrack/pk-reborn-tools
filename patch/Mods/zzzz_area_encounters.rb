@@ -53,21 +53,26 @@ module AreaEncounters
 
   class << self
     # Every page for this map, whether or not it applies from the spot the player stands on: walking (a page per
-    # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them.
-    # The ones that apply right now come first, then the nearby ones, then the rest. Empty where the map has nothing.
+    # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them,
+    # and the static Pokémon on screen (on any map, tables or not). The ones that apply right now come first, then the
+    # nearby ones, then the rest. Empty where there is nothing.
     def pages
       map = $cache.mapdata[$game_map.map_id]
-      return [] unless map
       now = pbGetTimeNow
-      here = step_type(map, now)
-      list = (walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now) +
-              [static_page(now)]).compact
+      list = map ? table_pages(map, now) : []
+      list = (list + [static_page(now)]).compact
       around = surroundings
       list.each do |p|
         p.near = !p.now && !!around[p.kind]
         p.title = "#{p.title} (#{p.now ? 'now' : 'nearby'})" if (p.now || p.near) && list.size > 1
       end
       list.each_with_index.sort_by { |p, i| [p.now ? 0 : p.near ? 1 : 2, i] }.map(&:first)
+    end
+
+    # The pages of the map's encounter tables.
+    def table_pages(map, now)
+      here = step_type(map, now)
+      walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now)
     end
 
     # What is on screen around the player (NEARBY): :grass, :water (water to surf), :fishing (water or Grime a rod
@@ -118,7 +123,8 @@ module AreaEncounters
     # yet unlocked or already beaten, which the game turns to another page or erases, gives none), only one the
     # player can walk up to, and only the species its sprite shows. That leaves out the surprises the game hides on
     # purpose: invisible ones (Kecleon), ones disguised as something else (a Magcargo rock, an item that is an
-    # Amoonguss, a Teddiursa that is a Zorua) and battles a cutscene starts.
+    # Amoonguss, a Teddiursa that is a Zorua) and battles a cutscene starts. A visible one whose battle waits on an
+    # item or a story step inside its script (about a fifth of them) still shows: its sprite gives it away already.
     def statics(event)
       return [] unless event.list && BY_PLAYER.include?(event.trigger) && !event.transparent
       shown = event.character_name.to_s[/\Apkmn_([a-z]{3})/i, 1]
