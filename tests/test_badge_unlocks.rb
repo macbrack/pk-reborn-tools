@@ -2,7 +2,7 @@ require_relative 'support/game'
 require 'tmpdir'
 
 # Stand-ins: the game's item and move data, names, the bag and the trainer.
-ItemData = Struct.new(:name, :flags)
+ItemData = Struct.new(:name, :flags, :desc, :price)
 MoveData = Struct.new(:name, :type, :category, :basedamage, :accuracy, :maxpp, :desc)
 Cache = Struct.new(:items, :moves)
 def getItemName(key); $cache.items[key].name; end
@@ -66,7 +66,7 @@ class BadgeUnlocksTest < Minitest::Test
     BadgeUnlocks.forget
     $cache = Cache.new(
       { TM57: ItemData.new("TM57", { tm: :CHARGEBEAM }), TM02: ItemData.new("TM02", { tm: :DRAGONCLAW }),
-        FIRESTONE: ItemData.new("Fire Stone", {}), LEFTOVERS: ItemData.new("Leftovers", {}),
+        FIRESTONE: ItemData.new("Fire Stone", {}, "Makes certain species of Pokémon evolve.", 2100), LEFTOVERS: ItemData.new("Leftovers", {}),
         REDORB: ItemData.new("Red Orb", {}) },
       { CHARGEBEAM: MoveData.new("Charge Beam", :ELECTRIC, :special, 50, 90, 10, "May raise Sp. Atk."), DRAGONCLAW: MoveData.new("Dragon Claw"), SNORE: MoveData.new("Snore"),
         BIND: MoveData.new("Bind"), CUT: MoveData.new("Cut"), SURF: MoveData.new("Surf") })
@@ -185,7 +185,8 @@ class BadgeUnlocksTest < Minitest::Test
     shops = scene.send(:open, categories.rows[6])
     stock = scene.send(:open, shops.rows.first)
     assert_equal ["Onyx Arcade", 3], [stock.title, stock.rows.size]
-    assert_nil scene.send(:open, stock.rows.first)
+    assert_equal "Fire Stone", scene.send(:open, stock.rows.first).title   # stock opens its item
+    assert_nil scene.send(:open, stock.rows[1])                                 # "Snover": no item
     assert_equal "Charge Beam", scene.send(:open, stock.rows.last).title   # a TM on sale opens its move
   end
 
@@ -266,5 +267,20 @@ class BadgeUnlocksTest < Minitest::Test
   ensure
     File.delete(RebornSettings::FILE) if File.exist?(RebornSettings::FILE)
     RebornSettings.reload
+  end
+
+  # Any item opens its description and price from the game's own item data, and how many the player has.
+  def test_an_item_opens_its_details
+    scene = Scene_BadgeUnlocks.new
+    stone = scene.send(:open, category(1, "Items").first)
+    assert_equal "Fire Stone", stone.title
+    assert_equal ["In your bag: 0", "Price: $2100"], stone.rows.map(&:text)
+    assert_equal ["Makes certain species of Pokémon evolve."], stone.rows.first.detail
+    leftovers = scene.send(:open, scene.send(:open, category(1, "Department Store").first).rows.first)
+    assert_equal ["Leftovers", ["In your bag: 0"], []], [leftovers.title, leftovers.rows.map(&:text), leftovers.rows.first.detail]
+    assert_equal "Fire Stone", scene.send(:open, BadgeUnlocks.search("fire stone").find { |r| r.text == "Fire Stone" }).title
+    $Trainer = Trainer.new(3)
+    assert_equal "Leftovers", scene.send(:open, BadgeUnlocks.categories(:current).to_h["Items"].last).title
+    assert_equal "Charge Beam", scene.send(:open, category(1, "TMs").first).title   # a TM still opens its move
   end
 end
