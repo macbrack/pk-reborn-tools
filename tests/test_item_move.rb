@@ -42,6 +42,38 @@ class PokemonScreen
   end
 end
 
+class Storage
+  def initialize(boxes, party); @boxes = boxes; @party = party; end
+  attr_reader :party
+  def [](box, index); box == -1 ? @party[index] : @boxes[box][index]; end
+end
+
+class BoxScene
+  attr_reader :hard_refreshed
+  def initialize(picks); @picks = picks; @hard_refreshed = 0; end
+  def pbSelectBox(_party); @picks.shift; end
+  def pbHardRefresh; @hard_refreshed += 1; end
+end
+
+# The game's PokemonStorageScreen#pbItem for a Pokémon that holds something (Scripts/Storage.rb).
+class PokemonStorageScreen
+  attr_reader :scene, :storage, :messages, :asked, :taken
+  def initialize(scene, storage, answers); @scene = scene; @storage = storage; @answers = answers; @messages = []; @asked = []; end
+  def pbShowCommands(text, commands); @asked << [text, commands]; @answers.shift; end
+  def pbDisplay(text); @messages << text; end
+
+  def pbConfirm(str); pbShowCommands(str, %w[Yes No]) == 0; end
+
+  def pbItem(selected, heldpoke)
+    pokemon = heldpoke || @storage[selected[0], selected[1]]
+    return unless pokemon.item
+    if pbConfirm(_INTL("Take this {1}?", getItemName(pokemon.item)))
+      @taken = pokemon.item
+      pokemon.setItem(nil)
+    end
+  end
+end
+
 load_core
 load_mod('zzzz_item_move')
 
@@ -86,7 +118,7 @@ class ItemMoveTest < Minitest::Test
     scene, = open_menu(@party, 0, [1], 3)
     assert_nil @a.item
     assert_equal :BERRY, @b.item
-    assert_equal [0, 1], scene.refreshed
+    assert_equal [0, 1, 2], scene.refreshed
   end
 
   def test_swaps_when_the_other_holds_an_item
@@ -163,5 +195,62 @@ class ItemMoveTest < Minitest::Test
     scene, = open_menu(@party, 0, [1], 3)
     assert_equal [["Use", "Give", "Take", "Move", "Cancel"]], scene.shown
     assert_equal :BERRY, @b.item
+  end
+
+  def box(picks, answers, held: nil)
+    @storage = Storage.new([[@a, @b, nil, @c]], @party)
+    screen = PokemonStorageScreen.new(BoxScene.new(picks), @storage, answers)
+    screen.pbItem([0, 0], held)
+    screen
+  end
+
+  def test_box_take_still_takes
+    screen = box([], [0])
+    assert_equal :BERRY, screen.taken
+    assert_nil @a.item
+    assert_equal [["Do what with the Berry?", %w[Take Move Cancel]]], screen.asked
+  end
+
+  def test_box_cancel_changes_nothing
+    screen = box([], [2])
+    assert_nil screen.taken
+    assert_equal :BERRY, @a.item
+  end
+
+  def test_box_move_swaps_with_a_box_or_party_pokemon
+    screen = box([[0, 3]], [1])    # C in the box holds a plate
+    assert_equal [:PLATE, :BERRY], [@a.item, @c.item]
+    assert_equal 1, screen.scene.hard_refreshed
+    assert_nil screen.taken
+    screen = box([[-1, 1]], [1])   # B in the party holds nothing
+    assert_equal :PLATE, @b.item
+  end
+
+  def test_box_picks_that_are_not_a_target_ask_again
+    screen = box([[0, 2], [0, 0], [-2, -1], [-4, -1], [0, 1, 2], nil], [1])
+    assert_equal ["Choose the Pokémon to move the item to.", "Choose a different Pokémon."], screen.messages.first(2)
+    assert_equal :BERRY, @a.item
+    assert_nil screen.taken
+  end
+
+  def test_box_refusals_come_from_the_same_rules
+    egg = Mon.new("E", :EEVEE, nil, egg: true)
+    @storage = Storage.new([[@a, egg]], [])
+    screen = PokemonStorageScreen.new(BoxScene.new([[0, 1], nil]), @storage, [1])
+    screen.pbItem([0, 0], nil)
+    assert_includes screen.messages, "Eggs can't hold items."
+    assert_equal :BERRY, @a.item
+  end
+
+  def test_box_move_from_the_held_pokemon
+    screen = box([[0, 1]], [1], held: @c)   # C is in hand, holds a plate; B is empty
+    assert_equal :PLATE, @b.item
+    assert_nil @c.item
+  end
+
+  def test_box_other_questions_pass_through
+    screen = PokemonStorageScreen.new(nil, nil, [0])
+    assert screen.pbConfirm("Exit from the Box?")
+    assert_equal [["Exit from the Box?", %w[Yes No]]], screen.asked
   end
 end
