@@ -215,4 +215,55 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [[], %i[TOGEPI AZURILL], true], trades['Orlon'][2]
     assert_empty b.problems
   end
+
+  # A made-up game whose story moves on by a switch and a variable, as Reborn's does.
+  class StoryGame < FakeGame
+    S = Unlocks::Game::Setter
+    # kind, id, value, map, event, trigger, hidden, person, speaker, needs
+    SETTERS = [
+      S.new(:switch, 30, 1, 4, 1, 3, false, true, 'Ame', nil),                 # a scene starts on arrival
+      S.new(:variable, 56, 1, 2, 5, 0, false, true, 'Victoria', nil),          # talk to Victoria
+      S.new(:variable, 56, 2, 2, 6, 0, true, false, nil, nil),                 # something hidden
+      S.new(:variable, 56, 2, 11, 9, 0, false, true, 'Victoria', [56, 3]),     # a page not live until 3
+      S.new(:variable, 56, 5, 11, 7, 1, false, false, nil, [56, 2]),           # walk onto a spot
+      S.new(:variable, 56, 5, 11, 8, 1, false, false, nil, [56, 2]),
+      S.new(:variable, 56, 6, 11, 8, 0, false, false, nil, [56, 5])            # a thing to examine
+    ].freeze
+    def setters; SETTERS; end
+    def flag_name(kind, id); { [:switch, 30] => 'Intro Done', [:variable, 56] => 'E2 Story' }[[kind, id]]; end
+  end
+
+  def test_the_story_steps_come_from_what_moves_each_tracker_on
+    walk = Struct.new(:finds, :shops, :tutors, :episodes).new([], [], [], { 1 => ['Episode 1', []],
+                                                                         2 => ['Episode 2', ['Beryl Ward & Cemetery']] })
+    b = Unlocks::Builder.new(StoryGame.new, walk)
+    switch, variable = [b.send(:tracker, :switch, 30, 1), b.send(:tracker, :variable, 56, 2)]
+    assert_equal [:switch, 30, 'Episode 1', 1, [[0, 'Head to Peridot Ward.', 'Peridot Ward', nil, [[4, 1]], true]]], switch
+    assert_equal [:variable, 56, 'Episode 2', 6], variable.first(4)
+    assert_equal [
+      [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 5]], false],
+      [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6]], true],   # not Big Top's, live at 3
+      [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],                       # 2..4 share one step
+      [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false]
+    ], variable[4]
+    assert_empty b.problems
+  end
+
+  def test_a_story_flag_the_game_names_otherwise_or_never_sets_fails_the_build
+    walk = Struct.new(:finds, :shops, :tutors, :episodes).new([], [], [], {})
+    b = Unlocks::Builder.new(StoryGame.new, walk)
+    b.send(:tracker, :variable, 77, 3)
+    assert_match(/nothing in the game sets variable 77/, b.problems.last)
+    Unlocks.stub(:rows, ->(file) { file == 'story.csv' ? [{ 'Episode' => '2', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E3 Story' }] : [] }) do
+      b.send(:story)
+    end
+    assert_match(/variable 56 is "E2 Story" in the game, not "E3 Story"/, b.problems.last)
+  end
+
+  def test_the_walkthrough_keeps_each_episodes_title_and_headings
+    walkthrough('main_ep_01.md' => "# Episode 1: Reborn\n## Grand Hall\n### A Puzzle\n#{all_badges}") do |walk|
+      assert_equal ['Episode 1: Reborn', ['Grand Hall', 'A Puzzle']], walk.episodes[1]
+      assert_equal [nil, []], walk.episodes[19]
+    end
+  end
 end

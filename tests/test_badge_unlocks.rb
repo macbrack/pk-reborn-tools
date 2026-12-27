@@ -300,4 +300,69 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal ["Greg: Bibarel for Munna"], BadgeUnlocks.search("munna").map(&:text)
     assert_equal [[413, 47], [413, 49]], BadgeUnlocks.data[:entries].find { |e| e.key == "Howard" }.spots
   end
+
+  STORY = <<~RUBY
+    {
+      badges: [["Volt", "Julia"]] * 18,
+      entries: [],
+      quests: [
+        ["Main story", [
+          [:switch, 30, "Episode 1: Reborn", 1, [[0, "Head to Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 1]], true]]],
+          [:switch, 62, "Episode 1: Reborn", 1, [[0, "Talk to Julia in Peridot Gym.", "Peridot Gym", nil, [[351, 1]], false]]],
+          [:variable, 56, "Episode 2: Reap", 22, [
+            [0, "Talk to Victoria in Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 100]], false],
+            [4, "Head to Obsidia Slums.", "Obsidia Slums", "Obsidia Slums B1F", [[95, 28]], true],
+            [12, "Talk to Amaria in Coral Ward.", "Coral Ward", nil, [[97, 10]], false]]]
+        ]]
+      ]
+    }
+  RUBY
+
+  def story_line(switches: {}, variables: {})
+    File.write(BadgeUnlocks::FILE, STORY)
+    BadgeUnlocks.forget
+    $game_switches = Switches.new
+    switches.each { |id, on| $game_switches[id] = on }
+    $game_variables = Hash.new(0).merge(variables)
+    BadgeUnlocks.quest_rows.first
+  end
+
+  # The story's line shows the step the save is on: the furthest tracker started, or the next one's first step once
+  # that one is done.
+  def test_the_story_line_follows_the_save
+    assert_equal ["Main story: Lower Peridot Ward", ["Head to Lower Peridot Ward.", "Episode 1: Reborn"]],
+                 [story_line.text, story_line.detail]
+    assert_equal "Main story: Peridot Gym", story_line(switches: { 30 => true }).text
+    assert_equal "Main story: Lower Peridot Ward", story_line(switches: { 30 => true, 62 => true }).text
+    row = story_line(switches: { 30 => true, 62 => true }, variables: { 56 => 7 })
+    assert_equal ["Main story: Obsidia Slums", ["Head to Obsidia Slums.", "Episode 2: Reap", "Walkthrough: Obsidia Slums B1F"]],
+                 [row.text, row.detail]
+    assert_equal({ name: "Head to Obsidia Slums.", spots: [[95, 28]], near: true }, row.way)
+    assert_equal "Main story: Coral Ward", story_line(variables: { 56 => 12 }).text   # skipped flags don't hold it back
+    done = story_line(variables: { 56 => 22 })
+    assert_equal ["Main story: done", nil], [done.text, done.way]
+    assert_equal "Main story: Peridot Gym", story_line(switches: { 30 => true }, variables: { 56 => "odd" }).text   # not a number: 0
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  def test_the_story_line_tops_the_guide_and_the_newest_badge_stays_picked
+    story_line
+    view = Scene_BadgeUnlocks.new.send(:badge_view)
+    assert_equal ["Main story: Lower Peridot Ward", "Search", "All current"], view.rows.first(3).map(&:text)
+    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  def test_the_shipped_story_covers_every_episode_with_a_place_for_every_step
+    File.write(BadgeUnlocks::FILE, File.read(File.join(ROOT, BadgeUnlocks::FILE)))
+    BadgeUnlocks.forget
+    name, trackers = BadgeUnlocks.data[:quests].first
+    assert_equal "Main story", name
+    assert_equal (1..19).map { |n| "Episode #{n}:" }, trackers.map { |t| t[2][/\AEpisode \d+:/] }.uniq
+    steps = trackers.flat_map { |t| t[4] }
+    assert_empty steps.reject { |from, todo, place, _, spots, near| from.is_a?(Integer) && todo.end_with?(".") && place.match?(/[A-Za-z]/) && !spots.empty? && [true, false].include?(near) }
+    trackers.each { |t| assert_equal 0, t[4].first[0], t.first(2).inspect }   # a tracker's first step starts at 0
+  end
 end

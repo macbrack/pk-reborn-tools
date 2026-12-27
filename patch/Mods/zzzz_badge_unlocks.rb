@@ -5,7 +5,7 @@
 # included).
 #
 # Spoilers: only the badges the player has and the next one are shown or searched; the post-game once they have all
-# eighteen. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
+# eighteen. The main story's line at the top shows only the step the save is on now: what to do and where. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
 # time the screen opens); what the player owns, the tutor moves they've unlocked, field moves and level caps come from
 # their game. The file, setting and code keep the name Unlocks it first had, so a player's setting carries over.
 module BadgeUnlocks
@@ -23,7 +23,8 @@ module BadgeUnlocks
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
   # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move and `item`
   # an item whose details the line opens (a TM opens its move).
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, keyword_init: true)
+  # `way` holds GuideArrow.start's arguments for the line (zzzz_guide_arrow.rb shows the way when it's installed).
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, :way, keyword_init: true)
   # `spots`: [map id, event id] of each event the entry stands for.
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after, :spots)
 
@@ -33,7 +34,36 @@ module BadgeUnlocks
       return @data if defined?(@data) && @data
       return nil unless File.exist?(FILE)
       raw = eval(File.read(FILE, encoding: "utf-8"), TOPLEVEL_BINDING, FILE)
-      @data = { badges: raw[:badges], entries: raw[:entries].map { |fields| Entry.new(*fields) } }
+      @data = { badges: raw[:badges], entries: raw[:entries].map { |fields| Entry.new(*fields) },
+                quests: raw[:quests] || [] }
+    end
+
+    # The step a quest's trackers say the save is on, as [episode, step], or nil once it's done. The quest is at its
+    # furthest tracker the save has started (a switch on, a variable above 0); when that one is done, at the next one's
+    # first step. A step is [from value, what to do, place, walkthrough heading, spots, near].
+    def quest_step(trackers)
+      index = trackers.rindex { |tracker| flag(tracker) > 0 } || 0
+      tracker = trackers[index]
+      value = flag(tracker)
+      if value >= tracker[3]
+        tracker = trackers[index + 1]
+        return nil unless tracker
+        value = 0
+      end
+      steps = tracker[4]
+      [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first]
+    end
+
+    # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there.
+    def quest_rows
+      data[:quests].map do |name, trackers|
+        episode, step = quest_step(trackers)
+        next Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
+        _from, todo, place, heading, spots, near = step
+        detail = [todo, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
+        Row.new(text: _INTL("{1}: {2}", name, place), detail: detail, next: true,
+                way: { name: todo, spots: spots, near: near })
+      end
     end
 
     def forget
@@ -144,6 +174,14 @@ module BadgeUnlocks
     end
 
     private
+
+    # A tracker's value in the save: a switch counts 1 once on.
+    def flag(tracker)
+      kind, id = tracker
+      return ($game_switches && $game_switches[id]) ? 1 : 0 if kind == :switch
+      value = $game_variables ? $game_variables[id] : 0
+      value.is_a?(Integer) ? value : 0
+    end
 
     def row_for(entry)
       case entry.kind
@@ -333,18 +371,20 @@ class Scene_BadgeUnlocks
   def badge_view
     data = BadgeUnlocks.data
     return View.new(_INTL("Guide"), [], 0, 0, _INTL("The guide's lists are missing: install the pack again.")) unless data
-    rows = [BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
-                                  open: -> { search_view }),
-            BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
+    rows = BadgeUnlocks.quest_rows
+    rows << BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
+                                  open: -> { search_view })
+    rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
                                   detail: [_INTL("Everything the badges you have open up, together")],
-                                  open: -> { category_view(:current) })]
+                                  open: -> { category_view(:current) })
+    before = rows.size
     BadgeUnlocks.groups.each do |group|
       detail = BadgeUnlocks.next_badge?(group) ? [_INTL("Your next badge")] : []
       rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(group), detail: detail,
                                     next: BadgeUnlocks.next_badge?(group), open: -> { category_view(group) })
     end
     newest = BadgeUnlocks.groups.index([BadgeUnlocks.earned, BadgeUnlocks::ALL].min) || 0
-    view = View.new(_INTL("Guide"), rows, newest + 2, 0)
+    view = View.new(_INTL("Guide"), rows, newest + before, 0)
     view.top = [view.index - Scene_BadgeUnlocks::LINES + 1, 0].max
     view
   end

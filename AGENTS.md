@@ -20,7 +20,7 @@ independent check before delivery. Merge your own PR once CI is green and it pas
   every release keeps publishing so those installs reach a signed version.
 - `tools/unlocks.rb`: builds the Guide screen's lists (the mod's first name, Unlocks, stays in its file names and setting) (`patch/Data/badge_unlocks.rb`, never edited by hand) from the
   guide sheets in `data/unlocks/` (not shipped; its README names them), BIGJRA's walkthrough and the game folder with
-  AllGen. It fails on any contradiction between a sheet and the game; fix the export or `data/unlocks/names.csv`,
+  AllGen. It fails on any contradiction between a sheet and the game; fix the export or `data/unlocks/names.csv`, `story.csv`,
   `place_names.csv`, `places.csv`, `item_places.csv`, never the output.
 
 ## Rules

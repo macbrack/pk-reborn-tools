@@ -124,6 +124,12 @@ module Unlocks
       names
     end
 
+    # The game's own name for a switch or variable (RPG Maker's System data), or nil.
+    def flag_name(kind, id)
+      names = kind == :switch ? @system.switches : @system.variables
+      names && names[id] ? names[id].dup.force_encoding('utf-8') : nil
+    end
+
     # The names of every map under this one.
     def names_under(id)
       @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
@@ -155,12 +161,6 @@ module Unlocks
       $VERBOSE = verbose
     end
 
-    # The game's own name for a switch or variable (RPG Maker's System data), or nil.
-    def flag_name(kind, id)
-      names = kind == :switch ? @system.switches : @system.variables
-      names && names[id] ? names[id].dup.force_encoding('utf-8') : nil
-    end
-
     # Each map's events as [event id, scripts]: the Script command with its continuation lines, and script conditions.
     # Every page that turns a switch on or sets a variable to a number is kept too, for the story's steps.
     def load_maps
@@ -180,7 +180,7 @@ module Unlocks
 
     # A page that turns a switch on (Control Switches) or sets a variable to a number (Control Variables, Set,
     # Constant): what it sets, where, and how the player sets it off.
-    Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :speaker, :needs)
+    Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :person, :speaker, :needs)
 
     def read_setters(map, eid, event)
       (event.pages || []).each do |page|
@@ -200,8 +200,9 @@ module Unlocks
         needs = cond.variable_valid ? [cond.variable_id, cond.variable_value] : nil
         graphic = page.graphic
         hidden = graphic.character_name.to_s.empty? && graphic.tile_id.to_i.zero?
+        person = graphic.character_name.to_s.start_with?('trchar')   # Reborn's people; the rest are things
         found.uniq.each do |kind, id, value|
-          @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, speaker(list), needs)
+          @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, person, speaker(list), needs)
         end
       end
     end
@@ -685,15 +686,26 @@ module Unlocks
       best = setters.min_by { |s| [rank.call(s), s.map, s.event] }
       picks = setters.select { |s| rank.call(s) == rank.call(best) }
       place = map_label(best.map)
+      place = @game.names_up(best.map).find { |n| n.match?(/[A-Za-z]/) } || place unless place.match?(/[A-Za-z]/)   # "???"
       text = case rank.call(best)
              when 0 then "Talk to #{best.speaker} in #{place}."
-             when 1 then best.hidden ? "Search around #{place}." : "Look for what to do in #{place}."
+             when 1
+               if best.hidden then "Search around #{place}."
+               elsif best.person then "Talk to someone in #{place}."
+               else "Examine something in #{place}."
+               end
              else "Head to #{place}."
              end
       near = rank.call(best) == 3 || (rank.call(best) == 1 && best.hidden)
-      base = Unlocks.norm(@game.map_name(best.map).sub(FLOOR, ''))
-      heading = headings.find { |h| Unlocks.norm(h).include?(base) }
-      [text, place, heading, picks.map { |s| [s.map, s.event] }.uniq, near]
+      [text, place, heading(headings, best.map), picks.map { |s| [s.map, s.event] }.uniq, near]
+    end
+
+    # The walkthrough's heading for a map in its episode: the one named for it, else one that holds its name; nil when
+    # that's just the place again.
+    def heading(headings, map)
+      base = Unlocks.norm(@game.map_name(map).sub(FLOOR, ''))
+      found = headings.find { |h| Unlocks.norm(h) == base } || headings.find { |h| Unlocks.norm(h).include?(base) }
+      found unless found.nil? || Unlocks.norm(found) == base
     end
 
     # In-game trades: each map event that calls pbStartTrade, once per trainer and what they swap (one NPC can stand on
