@@ -7,6 +7,7 @@
 #  - the move tutors are the game's own: one per map event that teaches, named, priced and timed by the walkthrough,
 #    never before its map opens (the sheets' tutor sections run early);
 #  - TMs the game hands out that no sheet lists are added, placed by the map that gives them;
+#  - the in-game trades are the map events that call pbStartTrade, with their map and event ids for the arrow;
 #  - evolution items, Mega Stones and the AllGen guide's items are placed by the first map that gives or sells them;
 #  - the Department Store floors' stock and the mining spots are read from the maps.
 # A map is placed by its name (or the area it sits in) in the location sheets; data/unlocks/places.csv places the ones
@@ -31,7 +32,8 @@ module Unlocks
   FLOOR_NAME = '(?:B?\d+F|Penthouse|Basement|Rooftop|Roof)'
   FLOOR = /\s+#{FLOOR_NAME}\z/i
 
-  Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
+  # `spots`: [map id, event id] of each event the entry stands for (one thing can be got in several places), or [].
+  Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after, :spots)
 
   module_function
 
@@ -162,7 +164,7 @@ module Unlocks
         path = file('Data', format('Map%03d.rxdata', id))
         next unless File.exist?(path)
         events = Marshal.load(File.binread(path)).events || {}
-        @maps[id] = events.map { |eid, ev| [eid, scripts(ev)] }
+        @maps[id] = events.map { |eid, ev| [eid, scripts(ev), ev.x, ev.y] }
       end
     end
 
@@ -283,6 +285,7 @@ module Unlocks
       areas
       tms
       tutors
+      trades
       items
       shops
       floors
@@ -292,7 +295,7 @@ module Unlocks
       self
     end
 
-    KINDS = %i[area tm tutor item shop floor mining].freeze
+    KINDS = %i[area tm tutor trade item shop floor mining].freeze
 
     private
 
@@ -579,6 +582,37 @@ module Unlocks
       renovated ? "#{names.first} (renovated)" : names.first
     end
 
+    # In-game trades: each map event that calls pbStartTrade, once per trainer and what they swap (one NPC can stand on
+    # two maps: Anderson's Tyrogue on Route 1 and in the Nature Center, under the earlier). The key is the trainer,
+    # `extra` [wanted species (none: any Pokémon), given, egg] where a given one is a species or [species, form]
+    # (several: the game picks one) and egg says it comes as an Egg; `spots` every event that makes the trade.
+    GIVEN = /pbStartTrade\(\s*pbGet\(\d+\),\s*:(\w+)|PokeBattle_Pokemon\.new\(\s*:(\w+)\s*,\s*\d+\s*,\s*\w+\s*,\s*\w+\s*,\s*(\d+)/
+
+    def trades
+      found = {}
+      live_maps.each do |id, events|
+        events.each do |eid, scripts|
+          code = scripts.join("\n")
+          next unless code.include?('pbStartTrade')
+          gives = code.scan(GIVEN).map { |plain, species, form| plain ? plain.to_sym : form.to_i.zero? ? species.to_sym : [species.to_sym, form.to_i] }.uniq
+          nickname, trainer = code.match(/pbStartTrade\(\s*pbGet\(\d+\),\s*:?\w+,\s*"([^"]*)",\s*"([^"]+)"/)&.captures
+          wants = code.scan(/species\s*==\s*:(\w+)/).flatten.map(&:to_sym).uniq
+          sec = map_section(id)
+          unless sec && trainer && !gives.empty?
+            @notes << "trade not placed: #{@game.map_name(id)} event #{eid}"
+            next
+          end
+          trade = (found[[trainer, wants, gives, nickname == 'Egg']] ||= { spots: [] })
+          trade[:spots] << [id, eid]
+          next if trade[:sec] && ([trade[:sec][0], trade[:sec][1].to_s] <=> [sec[0], sec[1].to_s]) <= 0
+          trade.update(sec: sec, where: map_label(id))
+        end
+      end
+      found.each do |(trainer, wants, gives, egg), trade|
+        add(trade[:sec][0], :trade, trainer, trade[:where], nil, [wants, gives, egg], trade[:sec][1], trade[:spots])
+      end
+    end
+
     # Items worth knowing about: evolution items, Mega Stones and Z-Crystals, held items, plates, mints, fossils, key
     # tools and Ability Capsules (not story or quest items), where the player first gets or can buy them.
     WORTH = %i[evoitem crystal zcrystal keyitem battlehold consumehold utilityhold legendhold plate mint fossil].freeze
@@ -735,18 +769,18 @@ module Unlocks
   def write(entries, path, license)
     lines = entries.map do |e|
       "    [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
-        "#{e.extra.inspect}, #{e.after.inspect}],"
+        "#{e.extra.inspect}, #{e.after.inspect}, #{(e.spots || []).inspect}],"
     end
     FileUtils.mkdir_p(File.dirname(path))
     File.write(path, <<~RUBY)
-      # The Unlocks screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
+      # The Guide screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
       # data/unlocks/, BIGJRA's walkthrough and the game's own files. Don't edit by hand: run the tool again.
       # Shops, item places and some tutors come from BIGJRA's Reborn walkthrough (github.com/BIGJRA/bigjra.github.io),
       # under its licence:
       #
       #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
       #
-      # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after].
+      # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
         entries: [
