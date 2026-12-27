@@ -629,9 +629,12 @@ module Unlocks
     # Stairway, in the desert and more, and sold in the Department Store and the Nightclub). The key items sheet's rows
     # (Ability Capsules, Datachips, the early Itemfinder) keep their own sections; then every walkthrough mention (a
     # find, gift or shop), once a place; then the AllGen guide's items the walkthrough doesn't have, which it predates;
-    # then every other map whose events give one (an item ball or a gift no guide names), placed by its map.
+    # then every event that gives one and no line has claimed (an item ball or a gift no guide names), by its map.
+    # Each guide line claims the event it means, so a place the guide names one way ("Victory over Victory Road") and
+    # the game another (Victory Road Pokemon Center) is one line, carrying that event as its spot.
     def items
-      placed = {}   # item key -> places already listed, by norm
+      @givers = givers
+      placed = {}   # item key -> places already listed, by plain name
       Unlocks.rows('e19_key_items.csv').each do |row|
         key = @game.item(row['Item'])
         section = Unlocks.section(row['Before Gym'])
@@ -640,17 +643,17 @@ module Unlocks
           next
         end
         note = [Unlocks.blank(row['Hidden Item?']) == 'Y' ? 'Hidden' : nil, Unlocks.blank(row['Notes'])].compact.join('. ')
-        (placed[key] ||= {})[plain(place(Unlocks.blank(row['Location'])))] = true
-        add(section[0], :item, key, Unlocks.blank(row['Location']), note.empty? ? nil : note, nil, section[1])
+        where = Unlocks.blank(row['Location'])
+        (placed[key] ||= {})[plain(place(where))] = true
+        add(section[0], :item, key, where, note.empty? ? nil : note, nil, section[1], claim(key, section[0], [where]))
       end
       walk_items.each do |key, badges, after, where, note, area|
         next unless worth?(key)
         seen = (placed[key] ||= {})
-        spot = plain(place(where))
-        next if seen[spot]
-        seen[spot] = true
-        seen[plain(area)] = true if area   # a shop's own area, so its seller's map isn't listed again
-        add(badges, :item, key, where, note, nil, after)
+        next if seen[plain(place(where))]
+        spots = claim(key, badges, [where, area].compact, near: area.nil?)   # a shop claims only a seller it names
+        seen[plain(place(where))] = true
+        add(badges, :item, key, where, note, nil, after, spots)
       end
       Unlocks.rows('allgen_items.csv').each do |row|
         key = @game.item(row['Item'])
@@ -666,33 +669,62 @@ module Unlocks
           next
         end
         placed[key] = { plain(place(where)) => true }
-        add(at[0], :item, key, where, nil, nil, at[1])
+        add(at[0], :item, key, where, nil, nil, at[1], claim(key, at[0], [where].compact))
       end
       map_items(placed)
     end
 
-    # The maps whose events give a listed or worthwhile item, each once an item and place: skipped where a listed place
-    # already names the map ("Climbin' in Tanzan Depths" is Tanzan Depths), else listed under the map's opening, with
-    # the events that give it as its spots.
-    def map_items(placed)
-      givers = Hash.new { |h, k| h[k] = Hash.new { |m, id| m[id] = [] } }
+    # Item key -> the events that give it, each [map id, event id, map's section, claimed].
+    GIVES = /(?:pbItemBall|pbReceiveItem|pbStoreItem)\(\s*:(\w+)/
+
+    def givers
+      found = Hash.new { |h, k| h[k] = [] }
       live_maps.each do |id, events|
+        sec = map_section(id)
+        next unless sec
         events.each do |eid, scripts|
-          scripts.each { |s| s.scan(/(?:pbItemBall|pbReceiveItem)\(\s*:(\w+)/) { givers[$1.to_sym][id] << eid } }
+          scripts.join("\n").scan(GIVES).flatten.uniq.each { |key| found[key.to_sym] << [id, eid, sec, false] }
         end
       end
-      givers.each do |key, maps|
+      found
+    end
+
+    # The giving event a guide line means, claimed so no other line takes it: one on a map its words name that is open
+    # by a few badges after the line (a map can open long before its ball can be reached: Tanzan Depths opens at 6, its
+    # Focus Sash takes Rock Climb); else (a find, `near`) the unclaimed one whose map opens closest to the line's badge,
+    # within one. The same map's other parts (the desert's four, each under the last) go with it, never a renovated copy. [] when none: the arrow's own pass looks.
+    def claim(key, badges, words, near: true)
+      open = @givers[key].reject(&:last)
+      named = open.select { |id, _, sec| sec[0] <= badges + 3 && words.any? { |w| names?(w, id) } }
+      pick = named.min_by { |_, _, sec| (sec[0] - badges).abs }
+      pick ||= open.select { |_, _, sec| (sec[0] - badges).abs <= 1 }.min_by { |_, _, sec| (sec[0] - badges).abs } if near
+      return [] unless pick
+      place = @game.names_up(pick[0]).chunk_while { |a, b| a == b }.map(&:first)
+      open.select { |id, _| @game.names_up(id).chunk_while { |a, b| a == b }.map(&:first) == place }.each { |event| event[3] = true }.map { |id, eid| [id, eid] }
+    end
+
+    # Whether a guide's words name the map or a place it sits in ("Upper Route 4" holds Route 4, above Charous
+    # Mountain's map).
+    def names?(words, id)
+      said = plain(words)
+      @game.names_up(id).any? do |name|
+        map = plain(name.sub(FLOOR, ''))
+        map.size >= 5 && (said.include?(map) || (said.size >= 5 && map.include?(said)))
+      end
+    end
+
+    # The events no guide line claimed, one line per item and place, under the map's opening, the events as its spots
+    # (an item ball or gift no guide names); skipped where a listed place already names the map.
+    def map_items(placed)
+      @givers.each do |key, events|
         next unless @game.items[key] && (placed.key?(key) || worth?(key))
         seen = (placed[key] ||= {})
-        by_place = maps.group_by { |id, _| map_label(id).sub(FLOOR, '') }
-        by_place.each do |where, list|
+        events.reject(&:last).group_by { |id, _| map_label(id).sub(FLOOR, '') }.each do |where, list|
           base = plain(where.sub(/ \(renovated\)\z/, ''))
           next if seen.keys.any? { |listed| listed.include?(base) || (listed.size >= 5 && base.include?(listed)) }
-          secs = list.filter_map { |id, _| map_section(id) }
-          next if secs.empty?
-          sec = secs.min_by { |b, a| [b, a.to_s] }
+          _, _, sec = list.min_by { |_, _, (b, a)| [b, a.to_s] }
           seen[plain(where)] = true
-          add(sec[0], :item, key, where, nil, nil, sec[1], list.flat_map { |id, eids| eids.uniq.map { |e| [id, e] } })
+          add(sec[0], :item, key, where, nil, nil, sec[1], list.map { |id, eid| [id, eid] })
         end
       end
     end

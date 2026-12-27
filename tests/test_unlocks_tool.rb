@@ -218,11 +218,12 @@ class UnlocksToolTest < Minitest::Test
 
   # An item is listed at every place it can be got, once a place, each under its own badge.
   class ItemGame < FakeGame
-    GIVERS = { 40 => ['Grand Stairway B2F', 3], 41 => ['Calcenon City', 74] }.freeze
+    GIVERS = { 40 => ['Grand Stairway B2F', 3], 41 => ['Calcenon City', 74], 42 => ['Victory Road Pokemon Center', 3] }.freeze
+    INSIDE = { 42 => 'Labradorra City' }.freeze
     def items; { FOCUSSASH: { battlehold: true }, POTION: {} }; end
     def maps; GIVERS.to_h { |id, (_, eid)| [id, [[eid, ['Kernel.pbItemBall(:FOCUSSASH)'], 1, 1]]] }; end
     def map_name(id); GIVERS[id][0]; end
-    def names_up(id); [map_name(id)]; end
+    def names_up(id); [map_name(id), INSIDE[id]].compact; end
     def item(name)
       key = super
       items.key?(key) ? key : nil
@@ -234,7 +235,8 @@ class UnlocksToolTest < Minitest::Test
     stall = Unlocks::Walkthrough::Stall
     walk = Struct.new(:finds, :shops, :tutors).new(
       [find.new(2, nil, 'The Grand Stairway', 'Focus Sash'), find.new(14, nil, 'Greater Tourmaline Desert', 'Focus Sash'),
-       find.new(15, nil, 'The Grand Stairway', 'Focus Sash'), find.new(3, nil, 'Somewhere', 'Potion')],
+       find.new(15, nil, 'The Grand Stairway', 'Focus Sash'), find.new(3, nil, 'Somewhere', 'Potion'),
+       find.new(18, nil, 'Victory over Victory Road', 'Focus Sash')],
       [stall.new(18, 'post-game', 'Nightclub', 'Nightclub BP Rewards', [['Focus Sash', '5 BP']])], [])
     b = Unlocks::Builder.new(ItemGame.new, walk)
     b.define_singleton_method(:worth?) { |key| key == :FOCUSSASH }
@@ -242,9 +244,11 @@ class UnlocksToolTest < Minitest::Test
     Unlocks.stub(:rows, ->(file) { %w[e19_key_items.csv allgen_items.csv].include?(file) ? [] : sheets.call(file) }) do
       b.send(:items)   # the walkthrough alone
     end
-    # The game's own item balls add Calcenon City; the Grand Stairway's is already listed.
-    assert_equal [[2, 'The Grand Stairway', nil, nil], [14, 'Greater Tourmaline Desert', nil, nil],
-                  [18, 'Nightclub BP Rewards', '5 BP', nil], [10, 'Calcenon City', nil, [[41, 74]]]],
+    # Each guide line claims the item ball it means, even under another name (Azer's reward is given in the Victory Road
+    # Pokemon Center); only Calcenon City's ball, which no guide names, is a line of its own. A shop names no ball.
+    assert_equal [[2, 'The Grand Stairway', nil, [[40, 3]]], [14, 'Greater Tourmaline Desert', nil, []],
+                  [18, 'Victory over Victory Road', nil, [[42, 3]]], [18, 'Nightclub BP Rewards', '5 BP', []],
+                  [10, 'Calcenon City', nil, [[41, 74]]]],
                  b.entries.map { |e| [e.badges, e.place, e.note, e.spots] }
   end
 end
