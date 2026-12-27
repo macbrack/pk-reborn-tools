@@ -91,7 +91,8 @@ class UnlocksToolTest < Minitest::Test
   class FakeGame
     MAPS = {
       1 => ['Citrine Mountain 1F', 0, 0], 2 => ['Beryl Ward', 0, 0], 3 => ['Beryl Cemetery', 0, 0],
-      4 => ['Peridot Ward', 0, 0], 5 => ['Route 2', 0, 0], 6 => ['New World', 5, 0],
+      4 => ['Peridot Ward', 0, 0], 9 => ['Aventurine Region', 0, 0], 10 => ['Route 1', 9, 0], 5 => ['Route 2', 10, 0],
+      6 => ['New World', 5, 0], 11 => ['Big Top', 0, 0], 12 => ['Glitch City', 11, 0], 13 => ['Mt Moon', 12, 0],
       7 => ['Tanzan Depths 1F', 0, 2], 8 => ['Tanzan Depths B1F', 0, 3]
     }.freeze
     def maps; MAPS.to_h { |id, (_, _, spots)| [id, (1..spots).map { |e| [e, ['pbMiningGame']] }] }; end
@@ -121,6 +122,7 @@ class UnlocksToolTest < Minitest::Test
     assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Peridot Ward Renovated')
     assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Neo Peridot Ward')
     assert_equal ['New World: Route 2'], b.send(:cell_places, 'New World - Route 2')
+    assert_equal ['Glitch City: Mt Moon'], b.send(:cell_places, 'Glitch City - Mt Moon')
     assert_equal [], b.send(:cell_places, 'Eeveelutions')
     assert_empty b.problems
   end
@@ -129,7 +131,9 @@ class UnlocksToolTest < Minitest::Test
     b = builder
     assert_equal [], b.send(:cell_places, 'Nowhere Land')
     assert_equal [], b.send(:cell_places, 'New World - Rute 2')
-    assert_equal 2, b.problems.size
+    assert_equal [], b.send(:cell_places, 'New World - Aventurine Region')   # higher up than where it's reached from
+    assert_equal [], b.send(:cell_places, 'Glitch City - Big Top')           # above Glitch City, not in it
+    assert_equal 4, b.problems.size
     assert_match(/Nowhere Land is no map/, b.problems.first)
   end
 

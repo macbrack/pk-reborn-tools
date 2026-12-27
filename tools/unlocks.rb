@@ -397,13 +397,19 @@ module Unlocks
       map_named(name)
     end
 
-    # The places a region's maps sit in or under, by norm: a New World map hangs under the place it's reached from
-    # (Route 2's), Glitch City's places hang under Glitch City.
+    # The places of a region's maps, by norm. A New World map hangs under the place it's reached from: its parent, or
+    # for the train the place above that (Grandview Station > Q81RK7 > New World), never the city or region higher up.
+    # Glitch City's places are the maps under it.
+    REGION_UP = { 'New World' => 2, 'Glitch City' => 0 }.freeze
+
     def region_parts(region)
       (@region_parts ||= {})[region] ||= begin
         ids = @game.maps.keys.select { |id| @game.map_name(id).start_with?(region) }
-        names = ids.flat_map { |id| @game.names_up(id).drop(1) + @game.names_under(id) }
-        names.map { |n| n.sub(FLOOR, '') }.reject { |n| n.start_with?(region) }.to_h { |n| [Unlocks.norm(n), n] }
+        names = ids.flat_map do |id|
+          up = @game.names_up(id).drop(1).reject { |n| n.start_with?(region) }.first(REGION_UP[region])
+          up + @game.names_under(id).reject { |n| n.start_with?(region) }
+        end
+        names.map { |n| n.sub(FLOOR, '') }.to_h { |n| [Unlocks.norm(n), n] }
       end
     end
 
