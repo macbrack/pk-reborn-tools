@@ -1,5 +1,5 @@
 # Guide: a Pokégear guide to what each badge opens up. Under each badge: the new areas, field moves, the level cap,
-# TMs, move tutors and their moves, items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
+# TMs, move tutors and their moves, in-game trades, items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
 # shops, Department Store floors and mining spots; "All current" puts together everything the badges the player has
 # open; a search covers all of it, and any move or item opens its details from the game's own data (AllGen's changes
 # included).
@@ -17,14 +17,15 @@ module BadgeUnlocks
                  [:STRENGTH, :BADGEFORSTRENGTH], [:SURF, :BADGEFORSURF], [:DIVE, :BADGEFORDIVE],
                  [:WATERFALL, :BADGEFORWATERFALL], [:FLY, :BADGEFORFLY], [:ROCKCLIMB, :BADGEFORROCKCLIMB]].freeze
   KINDS = [[:area, "New areas"], [:field, "Field moves"], [:cap, "Level cap"], [:tm, "TMs"], [:tutor, "Move tutors"],
-           [:item, "Items"], [:shop, "Shops"], [:floor, "Department Store"], [:mining, "Mining spots"]].freeze
+           [:trade, "Trades"], [:item, "Items"], [:shop, "Shops"], [:floor, "Department Store"], [:mining, "Mining spots"]].freeze
 
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
   # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move and `item`
   # an item whose details the line opens (a TM opens its move).
   Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, keyword_init: true)
-  Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
+  # `spots`: [map id, event id] of each event the entry stands for.
+  Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after, :spots)
 
   class << self
     # The built lists, or nil when the file is missing (the screen says so).
@@ -162,6 +163,8 @@ module BadgeUnlocks
       when :item
         return nil unless item(entry.key)
         Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key), item: entry.key)
+      when :trade
+        trade_row(entry)
       when :shop
         Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra))
       when :floor
@@ -174,6 +177,25 @@ module BadgeUnlocks
 
     def lines(entry)
       [entry.place, entry.note, after_line(entry)].compact
+    end
+
+    # "Greg: Bibarel for Munna", where and what's swapped below; several given (the game picks one) open as a list.
+    def trade_row(entry)
+      wants, gives, egg = entry.extra
+      wanted = wants.empty? ? _INTL("any Pokémon") : wants.map { |species| mon_name(species) }.join(" / ")
+      given = gives.map { |mon| mon_name(*mon) }
+      got = given.size == 1 ? given.first : _INTL("one of {1}", given.size)
+      got = _INTL("{1} (Egg)", got) if egg
+      detail = [entry.place, _INTL("Wants {1}", wanted),
+                given.size == 1 ? _INTL("Gives {1}", got) : _INTL("Gives one of: {1}", given.join(", ")),
+                after_line(entry)].compact
+      Row.new(text: _INTL("{1}: {2} for {3}", entry.key, wanted, got), detail: detail,
+              goods: given.size > 1 ? given.map { |name| Row.new(text: name, detail: []) } : nil)
+    end
+
+    def mon_name(species, form = 0)
+      name = respond_to?(:getMonName, true) ? getMonName(species, form) : nil
+      name.to_s.empty? ? species.to_s.capitalize : name
     end
 
     # Move tutors as the player meets them: one line per tutor, which opens the moves it teaches.

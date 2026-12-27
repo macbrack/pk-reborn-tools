@@ -9,6 +9,7 @@ def getItemName(key); $cache.items[key].name; end
 def getMoveName(key); $cache.moves[key].name; end
 def pbGetTM(key); $cache.items[key].flags[:tm]; end
 def getTypeName(type); type.to_s.capitalize; end
+def getMonName(species, form = 0); form.zero? ? species.to_s.capitalize : "#{species.to_s.capitalize} (form #{form})"; end
 class Bag; def initialize(have); @have = have; end; def pbQuantity(key); @have.include?(key) ? 1 : 0; end; end
 class Trainer
   attr_accessor :numbadges, :tutorlist
@@ -50,6 +51,9 @@ class BadgeUnlocksTest < Minitest::Test
         [1, :shop, "Onyx Arcade", "Onyx Ward", nil, [[:FIRESTONE, 2100], ["Snover", "600 Coins"], [:TM57, 3000]], nil],
         [1, :floor, "2F", "Grand Hall", "Sticker: shows the floor", [:LEFTOVERS], nil],
         [1, :mining, "Grand Stairway", nil, nil, 3, nil],
+        [1, :trade, "Greg", "Peridot Ward", nil, [[:BIBAREL], [:MUNNA], false], nil, [[59, 1]]],
+        [1, :trade, "Shawn", "Nature Center", nil, [[:TAUROS], [[:TAUROS, 1], [:TAUROS, 2]], true], nil, [[294, 33]]],
+        [1, :trade, "Howard", "Calcenon City", nil, [[], [[:ZORUA, 1]], false], nil, [[413, 47], [413, 49]]],
         [3, :item, :LEFTOVERS, "Neo Onyx Ward", nil, nil, nil],
         [18, :tm, :TM02, "Saphira's chest", nil, nil, nil],
         [18, :item, :REDORB, "Aegir Cave", nil, nil, "post-game"],
@@ -99,7 +103,7 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   def test_a_badge_lists_its_categories_in_order_with_what_the_player_has
-    assert_equal ["New areas", "Field moves", "Level cap", "TMs", "Move tutors", "Items", "Shops", "Department Store",
+    assert_equal ["New areas", "Field moves", "Level cap", "TMs", "Move tutors", "Trades", "Items", "Shops", "Department Store",
                   "Mining spots"], BadgeUnlocks.categories(1).map(&:first)
     tm = category(1, "TMs").first
     assert_equal ["TM57 Charge Beam", ["Julia's gym"], true], [tm.text, tm.detail, tm.done]
@@ -182,7 +186,7 @@ class BadgeUnlocksTest < Minitest::Test
     categories = scene.send(:open, view.rows[3])
     assert_equal "1: Volt Badge (Julia)", categories.title
     assert_equal "TMs (1)", categories.rows[3].text
-    shops = scene.send(:open, categories.rows[6])
+    shops = scene.send(:open, categories.rows[7])
     stock = scene.send(:open, shops.rows.first)
     assert_equal ["Onyx Arcade", 3], [stock.title, stock.rows.size]
     assert_equal "Fire Stone", scene.send(:open, stock.rows.first).title   # stock opens its item
@@ -282,5 +286,18 @@ class BadgeUnlocksTest < Minitest::Test
     $Trainer = Trainer.new(3)
     assert_equal "Leftovers", scene.send(:open, BadgeUnlocks.categories(:current).to_h["Items"].last).title
     assert_equal "Charge Beam", scene.send(:open, category(1, "TMs").first).title   # a TM still opens its move
+  end
+
+  # In-game trades: who, what they want and give (an Egg says so; several given open as a list), and where.
+  def test_trades_say_what_is_swapped
+    trades = category(1, "Trades")
+    assert_equal ["Greg: Bibarel for Munna", "Shawn: Tauros for one of 2 (Egg)", "Howard: any Pokémon for Zorua (form 1)"],
+                 trades.map(&:text)
+    assert_equal ["Peridot Ward", "Wants Bibarel", "Gives Munna"], trades.first.detail
+    assert_nil trades.first.goods
+    assert_equal ["Tauros (form 1)", "Tauros (form 2)"], trades[1].goods.map(&:text)
+    assert_includes trades[1].detail, "Gives one of: Tauros (form 1), Tauros (form 2)"
+    assert_equal ["Greg: Bibarel for Munna"], BadgeUnlocks.search("munna").map(&:text)
+    assert_equal [[413, 47], [413, 49]], BadgeUnlocks.data[:entries].find { |e| e.key == "Howard" }.spots
   end
 end

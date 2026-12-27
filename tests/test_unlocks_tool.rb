@@ -186,4 +186,33 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [[:FAKEOUT], [:MACHPUNCH]], [lines['Agate Circus Move Tutor'][2], lines['Agate Circus Move Tutor 2'][2]]
     assert_equal '3 Blue Shards', b.entries.find { |e| e.place == 'Lapis Ward Move Tutor' }.note
   end
+
+  # A made-up game whose map events trade: one line per trainer and swap, every event that makes it kept as a spot.
+  class TradeGame < FakeGame
+    EVENTS = {
+      30 => ['Peridot Ward', { 1 => ['pbChoosePokemon(1,2, proc {|poke| poke.species==:BIBAREL })',
+                                     'pbStartTrade(pbGet(1), :MUNNA, "Shimmer", "Greg", false, nil)'] }],
+      31 => ['Lapis Ward', { 4 => ['pbChoosePokemon(1,2, proc {|poke| !poke.egg? })',
+                                   "trainer=knownTrainer(\"Howard\")\npoke=PokeBattle_Pokemon.new(\n:ZORUA,5,trainer,true,1)\n" \
+                                   'pbStartTrade(pbGet(1), poke, "Darkness", "Howard", false, nil)'],
+                             5 => ['pbStartTrade(pbGet(1), :TOGEPI, "Egg", "Orlon", false, nil)',
+                                   'pbStartTrade(pbGet(1), :AZURILL, "Egg", "Orlon", false, nil)'] }],
+      32 => ['Agate Circus', { 7 => ['pbChoosePokemon(1,2, proc {|poke| poke.species==:BIBAREL })',
+                                     'pbStartTrade(pbGet(1), :MUNNA, "Shimmer", "Greg", false, nil)'] }]
+    }.freeze
+    def maps; EVENTS.to_h { |id, (_, events)| [id, events.map { |eid, scripts| [eid, scripts, 1, 2] }] }; end
+    def map_name(id); EVENTS[id][0]; end
+    def names_up(id); [map_name(id)]; end
+  end
+
+  def test_each_trade_is_one_line_with_every_event_that_makes_it
+    walk = Struct.new(:finds, :shops, :tutors).new([], [], [])
+    b = Unlocks::Builder.new(TradeGame.new, walk)
+    b.send(:trades)
+    trades = b.entries.to_h { |e| [e.key, [e.badges, e.place, e.extra, e.spots]] }
+    assert_equal [0, 'Peridot Ward', [[:BIBAREL], [:MUNNA], false], [[30, 1], [32, 7]]], trades['Greg']   # the earlier map
+    assert_equal [[], [[:ZORUA, 1]], false], trades['Howard'][2]
+    assert_equal [[], %i[TOGEPI AZURILL], true], trades['Orlon'][2]
+    assert_empty b.problems
+  end
 end
