@@ -70,7 +70,7 @@ module Unlocks
 
   # The game folder's data, AllGen's copies first.
   class Game
-    attr_reader :items, :moves, :maps
+    attr_reader :items, :moves, :maps, :setters
 
     def initialize(dir)
       @dir = dir
@@ -128,6 +128,18 @@ module Unlocks
       names
     end
 
+    # The game's own name for a switch or variable (RPG Maker's System data), or nil.
+    def flag_name(kind, id)
+      names = kind == :switch ? @system.switches : @system.variables
+      names && names[id] ? names[id].dup.force_encoding('utf-8') : nil
+    end
+
+    # Every value a page condition or Conditional Branch tests a variable for, and every switch some page turns off.
+    def tested(var) = (@tested ||= Hash.new { |h, k| h[k] = [] })[var]
+    def turned_off = (@turned_off ||= Hash.new { |h, k| h[k] = [] })
+    # Each event's pages as [variable condition or nil, whether a switch or self switch condition is there too].
+    def pages = (@pages ||= {})
+
     # The names of every map under this one.
     def names_under(id)
       @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
@@ -160,16 +172,96 @@ module Unlocks
     end
 
     # Each map's events as [event id, scripts]: the Script command with its continuation lines, and script conditions.
+    # Every page that turns a switch on or sets a variable to a number is kept too, for the story's steps.
     def load_maps
       RxStubs.define
       @infos = Marshal.load(File.binread(file('Data', 'MapInfos.rxdata')))
+      @system = Marshal.load(File.binread(file('Data', 'System.rxdata')))
       @maps = {}
+      @setters = []
       @infos.each_key do |id|
         path = file('Data', format('Map%03d.rxdata', id))
         next unless File.exist?(path)
         events = Marshal.load(File.binread(path)).events || {}
         @maps[id] = events.map { |eid, ev| [eid, scripts(ev), ev.x, ev.y] }
+        events.each { |eid, ev| read_setters(id, eid, ev) }
       end
+    end
+
+    # A page that moves a switch or variable on: turns a switch on (Control Switches), or sets a variable to a number or
+    # adds a number to it (Control Variables, Set or Add, Constant). `range` is the values of that variable it runs at,
+    # as far as the page's condition and the Conditional Branches around it say ([low, high or nil], nil when they say
+    # nothing); `gates` the switches the page needs.
+    Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :person, :speaker, :needs, :adds, :range,
+                        :gates, :page)
+
+    def read_setters(map, eid, event)
+      pages[[map, eid]] = (event.pages || []).map do |page|
+        c = page.condition
+        [c.variable_valid ? [c.variable_id, c.variable_value] : nil, c.switch1_valid || c.switch2_valid || c.self_switch_valid]
+      end
+      (event.pages || []).each_with_index do |page, index|
+        cond = page.condition
+        needs = cond.variable_valid ? [cond.variable_id, cond.variable_value] : nil
+        tested(needs[0]) << needs[1] if needs
+        branches = []
+        found = []
+        (page.list || []).each do |command|
+          branches.pop while branches.any? && branches.last[0] >= command.indent
+          first, last, how, *rest = command.parameters
+          case command.code
+          when 111 then branches << [command.indent, branch(command.parameters)]
+          when 411 then branches << [command.indent, nil]
+          when 121
+            (first..last).each { |sw| how == 0 ? found << [:switch, sw, 1, false, nil] : turned_off[sw] << map }
+          when 122
+            next unless rest[0] == 0 && how <= 1
+            (first..last).each do |var|
+              found << [:variable, var, rest[1], how == 1, value_range(var, needs, branches)]
+            end
+          end
+        end
+        next if found.empty?
+        graphic = page.graphic
+        hidden = graphic.character_name.to_s.empty? && graphic.tile_id.to_i.zero?
+        person = graphic.character_name.to_s.start_with?('trchar')   # Reborn's people; the rest are things
+        gates = [cond.switch1_valid && cond.switch1_id, cond.switch2_valid && cond.switch2_id].select { |g| g }
+        found.uniq.each do |kind, id, value, adds, range|
+          @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, person, speaker(page.list), needs,
+                                 adds, range, gates, index)
+        end
+      end
+    end
+
+    # A Conditional Branch on a variable against a number, as [variable, low, high or nil]; nil for any other.
+    def branch(params)
+      kind, var, against, value, op = params
+      return nil unless kind == 1 && against == 0
+      tested(var) << (op == 3 ? value + 1 : value) if [0, 1, 3].include?(op)
+      case op
+      when 0 then [var, value, value]
+      when 1 then [var, value, nil]
+      when 2 then [var, 0, value]
+      when 3 then [var, value + 1, nil]
+      when 4 then [var, 0, value - 1]
+      end
+    end
+
+    def value_range(var, needs, branches)
+      known = branches.filter_map { |_, b| b && b[0] == var ? b.drop(1) : nil }
+      known << [needs[1], nil] if needs && needs[0] == var
+      return nil if known.empty?
+      [known.map(&:first).max, known.map(&:last).compact.min]
+    end
+
+    # Who speaks first on the page: Reborn's lines start "CAIN: ...". Nil for none, "???" or the player.
+    def speaker(list)
+      list.each do |command|
+        next unless command.code == 101
+        name = command.parameters[0].to_s.dup.force_encoding('utf-8')[/\A([A-Z][A-Z.' -]*[A-Z]):/, 1]
+        return name.split(' ').map(&:capitalize).join(' ') if name
+      end
+      nil
     end
 
     def scripts(event)
@@ -198,8 +290,8 @@ module Unlocks
     def self.define
       Object.const_set(:RPG, Module.new) unless Object.const_defined?(:RPG)
       %w[RPG::MapInfo RPG::Map RPG::Map::Encounter RPG::Event RPG::Event::Page RPG::Event::Page::Condition
-         RPG::Event::Page::Graphic RPG::EventCommand RPG::MoveRoute RPG::MoveCommand RPG::AudioFile Table Color
-         Tone].each do |path|
+         RPG::Event::Page::Graphic RPG::EventCommand RPG::MoveRoute RPG::MoveCommand RPG::AudioFile RPG::System
+         RPG::System::Words RPG::System::TestBattler Table Color Tone].each do |path|
         path.split('::').inject(Object) do |owner, part|
           owner.const_defined?(part, false) ? owner.const_get(part, false) : owner.const_set(part, Class.new(Plain))
         end
@@ -215,7 +307,7 @@ module Unlocks
     Find = Struct.new(:badges, :after, :place, :text)
     Stall = Struct.new(:badges, :after, :place, :label, :goods)   # goods: [name, price or nil]
 
-    attr_reader :finds, :shops, :tutors, :license
+    attr_reader :finds, :shops, :tutors, :license, :episodes
 
     def initialize(dir)
       root = File.expand_path('../../..', dir)   # src/_raw/reborn of the checkout
@@ -225,16 +317,23 @@ module Unlocks
       @finds = []
       @shops = []
       @tutors = []
+      @episodes = {}   # main episode number -> [its title, its headings in order]
       files = (1..19).map { |n| format('main_ep_%02d.md', n) } + (1..9).map { |n| format('post_ep_%02d.md', n) }
       missing = files.reject { |f| File.exist?(File.join(dir, f)) }
       raise "not BIGJRA's walkthrough folder (no #{missing.first}): #{dir}" unless missing.empty?
       badges = 0
       files.each do |name|
         post = name.start_with?('post')
+        episode = (@episodes[name[/\d+/].to_i] = [nil, []]) unless post
         place = nil
         File.foreach(File.join(dir, name), encoding: 'utf-8') do |line|
           if (heading = line[/\A#+\s+(.+?)\s*\z/, 1])
             place = heading
+            if episode && line.start_with?('# ')
+              episode[0] ||= heading
+            elsif episode
+              episode[1] << heading
+            end
             next
           end
           badges += 1 if badges < BADGES.size && line.include?("#{BADGES[badges]} Badge")
@@ -260,7 +359,7 @@ module Unlocks
   end
 
   class Builder
-    attr_reader :entries, :problems, :notes
+    attr_reader :entries, :quests, :problems, :notes
 
     def initialize(game, walk)
       @game = game
@@ -296,6 +395,7 @@ module Unlocks
       mining
       locate
       one_spelling
+      @quests = [['Main story', story]]
       @entries.sort_by! { |e| [e.badges, KINDS.index(e.kind), e.after.to_s, e.place.to_s, e.key.to_s] }
       self
     end
@@ -585,6 +685,173 @@ module Unlocks
       return "#{region}: #{names.drop(1).find { |n| !n.start_with?(region) }}" if region
       renovated = names.drop(1).any? { |n| @floors[Unlocks.norm(n)] }
       renovated ? "#{names.first} (renovated)" : names.first
+    end
+
+    # The main story, as the game tracks it: Episode 1 by switches, each later episode by its own variable
+    # (data/unlocks/story.csv, in play order). Each is [kind, id, episode title, done value, steps, note], a step
+    # [from value, what to do, place, walkthrough heading, spots, near]: it is the one to do from its value until the
+    # next step's, and the tracker is done at its done value (a switch: once on).
+    def story
+      listed = []
+      Unlocks.rows('story.csv').filter_map do |row|
+        kind = row['Kind'].strip.to_sym
+        id = row['Id'].to_i
+        name = @game.flag_name(kind, id)
+        unless name == row['Name']
+          @problems << "story.csv: #{kind} #{id} is #{name.inspect} in the game, not #{row['Name'].inspect}"
+          next
+        end
+        story_order(kind, id, listed)
+        listed << id if kind == :switch
+        fixed = row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i
+        found = tracker(kind, id, row['Episode'].to_i, fixed, row['Beyond'].to_s.strip == 'yes')
+        note = Unlocks.blank(row['Note'])
+        note = nil if found && at(found, row['At'], note)
+        found && found << note
+      end
+    end
+
+    # `At` ("357:2 357:37") puts a switch's step on other events, saying the note: where the player goes when what
+    # turns it on is a scene they can't walk to (Episode 15 ends in a cutscene played on leaving the Big Top).
+    def at(tracker, cell, note)
+      spots = cell.to_s.split.map { |spot| spot.split(':').map(&:to_i) }
+      return false if spots.empty?
+      @problems << "story.csv: #{tracker[1]}: At needs a Note to say what to do there" unless note
+      bad = spots.reject { |map, event| @game.maps[map]&.any? { |eid, _| eid == event } }
+      @problems << "story.csv: #{tracker[1]}: no event #{bad.map { |s| s.join(':') }.join(', ')}" unless bad.empty?
+      place = map_label(spots[0][0])
+      tracker[4] = [[0, note, place, nil, spots, false]]
+      true
+    end
+
+    # Maps the story can move on in: any not marked removed or unused. A region's root counts here (the post-game
+    # starts on the New World's), though its spare events never list anything.
+    def story_map?(id)
+      @game.maps.key?(id) && !@game.map_name(id).match?(/removed|unused|test/i)
+    end
+
+    # A switch marks progress only if nothing turns it off again; a variable's first step must not wait on a switch
+    # the list hasn't had yet (Episode 6 starts once the fifth badge's switch is on).
+    def story_order(kind, id, listed)
+      if kind == :switch
+        off = @game.turned_off[id].select { |map| story_map?(map) }.uniq
+        @problems << "story.csv: switch #{id} is turned off again on map #{off.join(', ')}" unless off.empty?
+        return
+      end
+      sets = @game.setters.select { |s| s.kind == kind && s.id == id && !s.adds && story_map?(s.map) && s.value.positive? }
+      first = sets.select { |s| s.value == sets.map(&:value).min }
+      return unless first.any? && first.all? { |s| s.gates.any? } && first.none? { |s| (s.gates & listed).any? }
+      @problems << "story.csv: variable #{id} starts only once switch #{first.flat_map(&:gates).uniq.join(' or ')} is on: list it before"
+    end
+
+    # `fixed`: the value that ends it when that isn't the highest the game sets (the Elite Four's 25; 999 marks a
+    # rematch); with `beyond`, the game goes past it first and the steps go on above it (Episode 16's volunteer
+    # errand runs at 50 and up before the battle sets 48).
+    def tracker(kind, id, episode, fixed = nil, beyond = false)
+      all = @game.setters.select { |s| s.kind == kind && s.id == id && story_map?(s.map) }
+      sets = all.reject { |s| s.adds || !s.value.positive? }
+      adds = all.select(&:adds)
+      title, headings = @walk.episodes[episode]
+      if sets.empty?
+        @problems << "story.csv: nothing in the game sets #{kind} #{id}"
+        return nil
+      end
+      values = sets.map(&:value).uniq.sort
+      top = adds_reach(id, values.max, adds)
+      @problems << "story.csv: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
+      done = fixed || top
+      steps = []
+      (beyond ? (0..top) : (0...done)).each do |value|
+        next if value == fixed
+        upto = values.find { |v| v > value }
+        found = sets.select { |s| s.value == upto }
+        found = sets.reject { |s| s.value == value } if fixed && value > fixed   # past the end it may go back down
+        live = found.select { |s| runs_at?(s, value) }
+        # Else a count-up: Adds whose conditions cover the value, or past the last Set, Adds nothing places.
+        live = adds.select { |s| s.range && runs_at?(s, value, adds) } if live.empty?
+        live = adds.reject(&:range) if live.empty? && value >= values.max
+        if live.empty?
+          @notes << "story: #{kind} #{id} at #{value}: no page that moves it on runs there; showing the next one"
+          live = found
+        end
+        step = story_step(live, headings || [])
+        steps << [value, *step] unless steps.last && steps.last.drop(1) == step
+      end
+      [kind, id, title, done, steps]
+    end
+
+    # Where the last Set leaves a variable when Adds carry it on past there (the Yureyu power plant's monitors after
+    # Episode 5's last Set, Episode 16's volunteers): as far as the game tests it, one value per such event.
+    def adds_reach(id, top, adds)
+      carry = adds.select { |s| s.range.nil? || s.range[0] >= top }.map { |s| [s.map, s.event] }.uniq.size
+      reach = @game.tested(id).select { |t| t > top }.max
+      carry.positive? && reach ? [reach, top + carry].min : top
+    end
+
+    # Whether a page runs at a value: within its range, where an open-ended Add range ends after one value per event
+    # that shares its start (each runs once).
+    def runs_at?(setter, value, adds = nil)
+      return false if replaced?(setter, value)
+      low, high = setter.range
+      return true unless low
+      if high.nil? && setter.adds && adds
+        high = low + adds.select { |a| a.range == [low, nil] }.map { |a| [a.map, a.event] }.uniq.size - 1
+      end
+      value >= low && (high.nil? || value <= high)
+    end
+
+    # Whether a later page of the same event, on this variable alone, has taken over at this value (RPG Maker runs the
+    # last page whose conditions hold).
+    def replaced?(setter, value)
+      later = (@game.pages[[setter.map, setter.event]] || []).drop(setter.page + 1)
+      later.any? { |cond, other| !other && cond && cond[0] == setter.id && cond[1] <= value }
+    end
+
+    # What to do for the pages that move the story on: talk to whoever speaks first, search where nothing shows,
+    # or go where the scene starts by itself. The most direct kind wins; every page of that kind is a spot.
+    def story_step(setters, headings)
+      rank = lambda do |s|
+        next 0 if s.trigger.zero? && !s.hidden && s.speaker
+        next 1 if s.trigger.zero?
+        [1, 2].include?(s.trigger) ? 2 : 3
+      end
+      best = setters.min_by { |s| [rank.call(s), s.map, s.event] }
+      # A count-up (Adds) needs every one of its events; otherwise the most direct kind of page will do.
+      picks = setters.all?(&:adds) ? setters : setters.select { |s| rank.call(s) == rank.call(best) }
+      place = map_label(best.map)
+      place = @game.names_up(best.map).find { |n| n.match?(/[A-Za-z]/) } || place unless place.match?(/[A-Za-z]/)   # "???"
+      place = @game.map_name(best.map) if place.end_with?(': ')   # a region's own map
+      count_up = picks.all?(&:adds) && picks.map { |s| [s.map, s.event] }.uniq.size > 1
+      names = picks.map(&:speaker).uniq
+      spread = picks.map { |s| map_label(s.map) }.uniq.size > 1
+      people = picks.all? { |s| s.person && s.trigger.zero? }
+      text = case rank.call(best)
+             when ->(_) { count_up && names.all? && names.size.between?(2, 3) }
+               "Talk to #{names[0..-2].join(', ')} and #{names[-1]}."
+             when ->(_) { count_up && spread } then "Talk to people in several places, starting with #{place}."
+             when ->(_) { count_up && people } then "Talk to the people around #{place}."
+             when 0 then "Talk to #{best.speaker} in #{place}."
+             when 1
+               if best.hidden then "Search around #{place}."
+               elsif best.person then "Talk to someone in #{place}."
+               else "Examine something in #{place}."
+               end
+             else "Head to #{place}."
+             end
+      near = rank.call(best) == 3 || (rank.call(best) == 1 && best.hidden)
+      [text, place, heading(headings, place), picks.map { |s| [s.map, s.event] }.uniq, near]
+    end
+
+    # The walkthrough's heading for a place in its episode: the one named for it, else the only one that holds its
+    # name, naming no route the player may not be on ("Reshiram Route: Fiore Gym") and not one of the guide's grinding
+    # sections ("Grand Hall Trainers 6"); nil when that's just the place.
+    def heading(headings, place)
+      base = Unlocks.norm(place.sub(/ \(renovated\)\z/, ''))
+      return nil if base.empty?
+      named = headings.select { |h| Unlocks.norm(h) == base }
+      held = headings.select { |h| Unlocks.norm(h).include?(base) && !h.match?(/\bRoute:|Trainers \d+\z/) }
+      found = named.first || (held.size == 1 ? held.first : nil)
+      found unless found.nil? || Unlocks.norm(found) == base
     end
 
     # In-game trades: each map event that calls pbStartTrade, once per trainer and what they swap (one NPC can stand on
@@ -973,7 +1240,7 @@ module Unlocks
 
   # The shipped file: plain Ruby the mod evaluates when the screen first opens. The badges' names go with the lists, so
   # the screen names them as this tool counts them.
-  def write(entries, path, license)
+  def write(entries, quests, path, license)
     lines = entries.map do |e|
       "    [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
         "#{e.extra.inspect}, #{e.after.inspect}, #{(e.spots || []).inspect}],"
@@ -988,13 +1255,27 @@ module Unlocks
       #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
       #
       # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
+      # quests: [name, trackers], a tracker [kind, id, episode, done value, steps, note], a step [from value, what to
+      # do, place, walkthrough heading, spots, near].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
         entries: [
       #{lines.join("\n")}
+        ],
+        quests: [
+      #{quest_lines(quests).join("\n")}
         ]
       }
     RUBY
+  end
+
+  def quest_lines(quests)
+    quests.flat_map do |name, trackers|
+      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note|
+        ["      [#{kind.inspect}, #{id}, #{title.inspect}, #{done}, ["] +
+          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}],"]
+      end + ['    ]],']
+    end
   end
 
   def run(argv)
@@ -1008,9 +1289,9 @@ module Unlocks
     builder.notes.uniq.each { |n| puts "note: #{n}" }
     builder.problems.uniq.each { |p| puts "PROBLEM: #{p}" }
     counts = builder.entries.group_by(&:kind).transform_values(&:size)
-    puts "unlocks: #{builder.entries.size} entries #{counts}"
+    puts "unlocks: #{builder.entries.size} entries #{counts}, #{builder.quests.sum { |_, t| t.sum { |x| x[4].size } }} story steps"
     abort "unlocks: #{builder.problems.uniq.size} problem(s): nothing written" unless builder.problems.empty?
-    write(builder.entries, out, walkthrough.license)
+    write(builder.entries, builder.quests, out, walkthrough.license)
     puts "unlocks: wrote #{out}"
   end
 end

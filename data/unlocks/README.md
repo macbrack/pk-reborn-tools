@@ -37,4 +37,16 @@ Hand-kept fixes, each a row the tool can't work out:
   and refuses to build while an area isn't a map or a place is spelt two ways.
 - `places.csv`: maps no location sheet names, with the section they open in; `Under=yes` makes it the earliest for
   every map under it (the renovated city reuses the old maps' names).
+- `story.csv`: the main story's trackers in play order, each with the name the game gives it (the build fails if the
+  game names that switch or variable otherwise). Episode 1 moves on by switches (only ones that stay on: the build
+  fails on a switch something turns off again), each later episode by its own story variable, with the badge switch
+  an episode's start waits on listed before it (the build fails when one is missing). Each step is read from the maps:
+  the pages that set the next value, or while the game counts up (Adds), every page that adds; shown as who to talk
+  to (the page's first speaker), where to search (no graphic: the arrow leads to the area only) or where to head
+  (scenes that start by themselves). Where an episode has no single counter, hand-picked switches that stay on fill
+  the stretch (early Episode 17: reaching Once Upon a Somewhere), and `Note` adds a line the maps can't give (how to
+  get there). `At` (map:event ...) puts a switch's step where the player goes when what sets it is a scene they can't
+  walk to, with the note as what to do (Episode 15 ends in a scene played on leaving the Big Top). `Done` is set only where a tracker ends on a value below the highest the game
+  sets (the Elite Four's 25; 999 marks a rematch); `Beyond` = yes keeps steps above it, for an errand the game runs
+  there first (Episode 16's volunteers run at 50 and up before the battle sets 48).
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).

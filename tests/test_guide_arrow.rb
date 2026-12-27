@@ -457,6 +457,29 @@ class GuideArrowTest < Minitest::Test
     refute GuideArrow.active?
   end
 
+  # A quest step ends the arrow once an event has moved the story on; until then it stays.
+  def test_a_done_check_ends_it_after_an_event
+    map(1, ['...'], ball(1, 2, 0))
+    stand(1, 0, 0)
+    moved = false
+    GuideArrow.start("Talk to Julia.", [[1, 1]], near: true, done: -> { moved })
+    frame
+    $game_system.map_interpreter.running = true
+    frame
+    $game_system.map_interpreter.running = false
+    frame
+    assert GuideArrow.active?
+    refute_equal "Talk to Julia.: done!", $shown.last
+    $game_system.map_interpreter.running = true
+    frame
+    moved = true
+    $game_system.map_interpreter.running = false
+    frame
+    assert_equal "Talk to Julia.: done!", $shown.last
+    GuideArrow::GOT_FRAMES.times { frame }
+    refute GuideArrow.active?
+  end
+
   def test_another_save_stops_it
     map(1, ['...'], ball(1, 2, 0))
     stand(1, 0, 0)

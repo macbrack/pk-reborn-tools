@@ -327,6 +327,94 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal [[413, 47], [413, 49]], BadgeUnlocks.data[:entries].find { |e| e.key == "Howard" }.spots
   end
 
+  STORY = <<~RUBY
+    {
+      badges: [["Volt", "Julia"]] * 18,
+      entries: [],
+      quests: [
+        ["Main story", [
+          [:switch, 30, "Episode 1: Reborn", 1, [[0, "Head to Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 1]], true]]],
+          [:switch, 62, "Episode 1: Reborn", 1, [[0, "Talk to Julia in Peridot Gym.", "Peridot Gym", nil, [[351, 1]], false]]],
+          [:variable, 56, "Episode 2: Reap", 22, [
+            [0, "Talk to Victoria in Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 100]], false],
+            [4, "Head to Obsidia Slums.", "Obsidia Slums", "Obsidia Slums B1F", [[95, 28]], true],
+            [12, "Talk to Amaria in Coral Ward.", "Coral Ward", nil, [[97, 10]], false]]]
+        ]]
+      ]
+    }
+  RUBY
+
+  def story_line(switches: {}, variables: {}, data: STORY)
+    File.write(BadgeUnlocks::FILE, data)
+    BadgeUnlocks.forget
+    $game_switches = Switches.new
+    switches.each { |id, on| $game_switches[id] = on }
+    $game_variables = Hash.new(0).merge(variables)
+    BadgeUnlocks.quest_rows.first
+  end
+
+  # The story's line shows the step the save is on: the furthest tracker started, or the next one's first step once
+  # that one is done.
+  def test_the_story_line_follows_the_save
+    assert_equal ["Main story: Lower Peridot Ward", ["Head to Lower Peridot Ward.", "Episode 1: Reborn"]],
+                 [story_line.text, story_line.detail]
+    assert_equal "Main story: Peridot Gym", story_line(switches: { 30 => true }).text
+    assert_equal "Main story: Lower Peridot Ward", story_line(switches: { 30 => true, 62 => true }).text
+    row = story_line(switches: { 30 => true, 62 => true }, variables: { 56 => 7 })
+    assert_equal ["Main story: Obsidia Slums", ["Head to Obsidia Slums.", "Episode 2: Reap", "Walkthrough: Obsidia Slums B1F"]],
+                 [row.text, row.detail]
+    assert_equal({ name: "Head to Obsidia Slums.", spots: [[95, 28]], near: true }, row.way.except(:done))
+    refute row.way[:done].call   # the arrow it starts ends once the story moves past this step
+    $game_variables[56] = 12
+    assert row.way[:done].call
+    assert_equal "Main story: Coral Ward", story_line(variables: { 56 => 12 }).text   # skipped flags don't hold it back
+    done = story_line(variables: { 56 => 22 })
+    assert_equal ["Main story: done", nil], [done.text, done.way]
+    assert_equal "Main story: Peridot Gym", story_line(switches: { 30 => true }, variables: { 56 => "odd" }).text   # not a number: 0
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  def test_the_story_line_tops_the_guide_and_the_newest_badge_stays_picked
+    story_line
+    view = Scene_BadgeUnlocks.new.send(:badge_view)
+    assert_equal ["Main story: Lower Peridot Ward", "Search", "All current"], view.rows.first(3).map(&:text)
+    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  def test_the_shipped_story_covers_every_episode_with_a_place_for_every_step
+    File.write(BadgeUnlocks::FILE, File.read(File.join(ROOT, BadgeUnlocks::FILE)))
+    BadgeUnlocks.forget
+    name, trackers = BadgeUnlocks.data[:quests].first
+    assert_equal "Main story", name
+    assert_equal (1..19).map { |n| "Episode #{n}:" }, trackers.map { |t| t[2][/\AEpisode \d+:/] }.uniq
+    steps = trackers.flat_map { |t| t[4] }
+    assert_empty steps.reject { |from, todo, place, _, spots, near| from.is_a?(Integer) && todo.end_with?(".") && place.match?(/[A-Za-z]/) && !spots.empty? && [true, false].include?(near) }
+    trackers.each { |t| assert_equal 0, t[4].first[0], t.first(2).inspect }   # a tracker's first step starts at 0
+    # Real saves at points the game moves on by counting up, or by a badge between episodes.
+    e1 = [30, 31, 33, 36, 37, 46, 47, 48, 49, 55, 58, 59, 61, 62]
+    all_e1 = e1.to_h { |id| [id, true] }
+    at = ->(switches, variables) { story_line(switches: switches, variables: variables, data: File.read(File.join(ROOT, BadgeUnlocks::FILE))).detail.first }
+    assert_equal "Head to Grand Hall.", at.call({ 30 => true, 31 => true }, {})   # the starter scene's switch goes off again
+    assert_equal "Search around Yureyu Power Plant.", at.call(all_e1.merge(134 => true), 56 => 22, 77 => 18, 92 => 19, 104 => 28)
+    assert_equal "Talk to Shade in Yureyu Power Plant.", at.call(all_e1.merge(134 => true), 104 => 32)
+    assert_equal "Talk to the people around Ametrine City.", at.call(all_e1, 193 => 2)
+    assert_equal "Talk to Adrienn, Arc and Victoria.", at.call(all_e1.merge(479 => true), 339 => 1)
+    assert_match(/\ATalk to people in several places/, at.call(all_e1.merge(479 => true), 339 => 50))   # the errand
+    assert_equal "Talk to Adrienn in Coral Gym (renovated).", at.call(all_e1.merge(479 => true), 339 => 55)
+    after16 = story_line(switches: all_e1.merge(479 => true), variables: { 339 => 48 }, data: File.read(File.join(ROOT, BadgeUnlocks::FILE)))
+    assert_equal "Head to Once Upon a Somewhere.", after16.detail.first   # 48 ends Episode 16; the desert before the castle
+    assert_match(/\ATake the desert train from Lower Peridot Ward/, after16.detail[1])
+    assert_equal "Leave the Big Top.", at.call(all_e1, 276 => 40)   # Episode 15 ends in a scene played on the way out
+    assert_equal "Head to Charous Hall.", at.call(all_e1.merge(658 => true), 475 => 145)   # the Elite Four after Victory Road
+    assert_equal "Main story: done", story_line(switches: all_e1.merge(1305 => true), variables: { 552 => 0 },
+                                                data: File.read(File.join(ROOT, BadgeUnlocks::FILE))).text   # a rematch
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
   # A line whose places the Guide knows opens "Show the way" first; the arrow then runs until the player stops it from
   # the top of the badge list.
   def test_show_the_way_starts_the_arrow_and_the_badge_list_stops_it
@@ -341,7 +429,7 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal ["Show the way", "Type: Electric"], details.rows.first(2).map(&:text)
     scene.instance_variable_get(:@views) << details
     scene.send(:act, details.rows.first)
-    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false }], GuideArrow.started
+    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil }], GuideArrow.started
     assert_equal ["Showing the way", true], [details.rows.first.text, details.rows.first.done]
     assert_equal "Showing the way", scene.send(:open, tm).rows.first.text
 

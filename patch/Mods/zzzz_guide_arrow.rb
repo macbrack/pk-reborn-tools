@@ -35,15 +35,15 @@ module GuideArrow
   # A target: the name the top line shows, the [map, event] spots that have it, the text a page that hands it over
   # holds (so a used-up ball or gift is skipped; nil for one that never runs out, like a shop or a tutor), and the item
   # whose arrival in the bag ends it; `near` leads only to the area around it, for what's meant to be searched for (a
-  # hidden item, a quest step).
-  Target = Struct.new(:name, :spots, :needle, :item, :near, :had, :trainer)
+  # hidden item, a quest step); `done`, asked each time an event has run, ends it when true (a quest step moved on).
+  Target = Struct.new(:name, :spots, :needle, :item, :near, :had, :trainer, :done)
 
   class << self
     attr_reader :target, :state, :steps
 
-    def start(name, spots, needle: nil, item: nil, near: false)
+    def start(name, spots, needle: nil, item: nil, near: false, done: nil)
       had = item && $PokemonBag ? $PokemonBag.pbQuantity(item) : 0
-      @target = Target.new(name, spots, needle, item, near, had, $Trainer && $Trainer.object_id)
+      @target = Target.new(name, spots, needle, item, near, had, $Trainer && $Trainer.object_id, done)
       @path = nil
       replan
     end
@@ -68,8 +68,14 @@ module GuideArrow
         return got
       end
       busy = $game_system && $game_system.map_interpreter.running?
-      replan if @was_busy && !busy   # an event just ran: doors, switches or the target may have changed
+      ran = @was_busy && !busy   # an event just ran: doors, switches or the target may have changed
       @was_busy = busy
+      if ran && @target.done && @target.done.call
+        @state = :got
+        @got = GOT_FRAMES
+        return got
+      end
+      replan if ran
       run_search if @fiber
       follow unless @fiber
       Overlay.show(@target.name, status_line, arrow_angle)
@@ -94,7 +100,7 @@ module GuideArrow
         return _INTL("{1} steps", @steps) if @steps.to_i > 0
         @near ? _INTL("search around here") : _INTL("here")
       when :gone then _INTL("none left to get")
-      when :got then _INTL("got it!")
+      when :got then @target.item ? _INTL("got it!") : _INTL("done!")
       else _INTL("no way there right now")
       end
     end
