@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.20.0 - 2026-12-27
+- Guide: a **Trades** list under each badge shows the in-game trades it opens up: who trades, the Pokémon they want, the one they give (or the ones it can be, and whether it comes as an Egg) and where. Trades also show in All current and search.
+
 ## 1.19.0 - 2026-12-27
 - Guide: pick any item (in a list, a shop's stock, a Department Store floor or a search) to see its description, its price and how many you have, as your game has them.
 
