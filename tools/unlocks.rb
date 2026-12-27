@@ -133,6 +133,8 @@ module Unlocks
     # Every value a page condition or Conditional Branch tests a variable for, and every switch some page turns off.
     def tested(var) = (@tested ||= Hash.new { |h, k| h[k] = [] })[var]
     def turned_off = (@turned_off ||= Hash.new { |h, k| h[k] = [] })
+    # Each event's pages as [variable condition or nil, whether a switch or self switch condition is there too].
+    def pages = (@pages ||= {})
 
     # The names of every map under this one.
     def names_under(id)
@@ -187,10 +189,14 @@ module Unlocks
     # as far as the page's condition and the Conditional Branches around it say ([low, high or nil], nil when they say
     # nothing); `gates` the switches the page needs.
     Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :person, :speaker, :needs, :adds, :range,
-                        :gates)
+                        :gates, :page)
 
     def read_setters(map, eid, event)
-      (event.pages || []).each do |page|
+      pages[[map, eid]] = (event.pages || []).map do |page|
+        c = page.condition
+        [c.variable_valid ? [c.variable_id, c.variable_value] : nil, c.switch1_valid || c.switch2_valid || c.self_switch_valid]
+      end
+      (event.pages || []).each_with_index do |page, index|
         cond = page.condition
         needs = cond.variable_valid ? [cond.variable_id, cond.variable_value] : nil
         tested(needs[0]) << needs[1] if needs
@@ -218,7 +224,7 @@ module Unlocks
         gates = [cond.switch1_valid && cond.switch1_id, cond.switch2_valid && cond.switch2_id].select { |g| g }
         found.uniq.each do |kind, id, value, adds, range|
           @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, person, speaker(page.list), needs,
-                                 adds, range, gates)
+                                 adds, range, gates, index)
         end
       end
     end
@@ -692,7 +698,7 @@ module Unlocks
         end
         story_order(kind, id, listed)
         listed << id if kind == :switch
-        tracker(kind, id, row['Episode'].to_i)
+        tracker(kind, id, row['Episode'].to_i, row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i)
       end
     end
 
@@ -710,7 +716,9 @@ module Unlocks
       @problems << "story.csv: variable #{id} starts only once switch #{first.flat_map(&:gates).uniq.join(' or ')} is on: list it before"
     end
 
-    def tracker(kind, id, episode)
+    # `fixed`: the value that ends the episode when the game goes past it first (Episode 16's volunteer errand runs at
+    # 50 and up before the battle sets 48); the steps then go on above it.
+    def tracker(kind, id, episode, fixed = nil)
       all = @game.setters.select { |s| s.kind == kind && s.id == id && live_maps.key?(s.map) }
       sets = all.reject { |s| s.adds || !s.value.positive? }
       adds = all.select(&:adds)
@@ -720,15 +728,19 @@ module Unlocks
         return nil
       end
       values = sets.map(&:value).uniq.sort
-      done = adds_done(id, values.max, adds)
+      top = adds_reach(id, values.max, adds)
+      @problems << "story.csv: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
+      done = fixed || top
       steps = []
-      (0...done).each do |value|
+      (fixed ? (0..top) : (0...top)).each do |value|
+        next if value == fixed
         upto = values.find { |v| v > value }
         found = sets.select { |s| s.value == upto }
+        found = sets.reject { |s| s.value == value } if fixed && value > fixed   # past the end it may go back down
         live = found.select { |s| runs_at?(s, value) }
-        # Else a count-up: Adds whose conditions cover the value, or failing those, Adds nothing places.
+        # Else a count-up: Adds whose conditions cover the value, or past the last Set, Adds nothing places.
         live = adds.select { |s| s.range && runs_at?(s, value, adds) } if live.empty?
-        live = adds.reject(&:range) if live.empty?
+        live = adds.reject(&:range) if live.empty? && value >= values.max
         if live.empty?
           @notes << "story: #{kind} #{id} at #{value}: no page that moves it on runs there; showing the next one"
           live = found
@@ -739,23 +751,31 @@ module Unlocks
       [kind, id, title, done, steps]
     end
 
-    # Where the last Set leaves a variable when Adds the conditions say nothing about carry it on (the Yureyu power
-    # plant's monitors after Episode 5's last Set): as far as the game tests it, one value per such event.
-    def adds_done(id, done, adds)
-      loose = adds.reject(&:range).map { |s| [s.map, s.event] }.uniq.size
-      reach = @game.tested(id).select { |t| t > done }.max
-      loose.positive? && reach ? [reach, done + loose].min : done
+    # Where the last Set leaves a variable when Adds carry it on past there (the Yureyu power plant's monitors after
+    # Episode 5's last Set, Episode 16's volunteers): as far as the game tests it, one value per such event.
+    def adds_reach(id, top, adds)
+      carry = adds.select { |s| s.range.nil? || s.range[0] >= top }.map { |s| [s.map, s.event] }.uniq.size
+      reach = @game.tested(id).select { |t| t > top }.max
+      carry.positive? && reach ? [reach, top + carry].min : top
     end
 
     # Whether a page runs at a value: within its range, where an open-ended Add range ends after one value per event
     # that shares its start (each runs once).
     def runs_at?(setter, value, adds = nil)
+      return false if replaced?(setter, value)
       low, high = setter.range
       return true unless low
       if high.nil? && setter.adds && adds
         high = low + adds.select { |a| a.range == [low, nil] }.map { |a| [a.map, a.event] }.uniq.size - 1
       end
       value >= low && (high.nil? || value <= high)
+    end
+
+    # Whether a later page of the same event, on this variable alone, has taken over at this value (RPG Maker runs the
+    # last page whose conditions hold).
+    def replaced?(setter, value)
+      later = (@game.pages[[setter.map, setter.event]] || []).drop(setter.page + 1)
+      later.any? { |cond, other| !other && cond && cond[0] == setter.id && cond[1] <= value }
     end
 
     # What to do for the pages that move the story on: talk to whoever speaks first, search where nothing shows,
@@ -771,12 +791,15 @@ module Unlocks
       picks = setters.all?(&:adds) ? setters : setters.select { |s| rank.call(s) == rank.call(best) }
       place = map_label(best.map)
       place = @game.names_up(best.map).find { |n| n.match?(/[A-Za-z]/) } || place unless place.match?(/[A-Za-z]/)   # "???"
-      people = picks.map { |s| [s.map, s.event] }.uniq.size > 1 && picks.all? { |s| s.adds && s.person && s.trigger.zero? }
+      count_up = picks.all?(&:adds) && picks.map { |s| [s.map, s.event] }.uniq.size > 1
       names = picks.map(&:speaker).uniq
+      spread = picks.map { |s| map_label(s.map) }.uniq.size > 1
+      people = picks.all? { |s| s.person && s.trigger.zero? }
       text = case rank.call(best)
-             when ->(_) { people && names.all? && names.size.between?(2, 3) }
+             when ->(_) { count_up && names.all? && names.size.between?(2, 3) }
                "Talk to #{names[0..-2].join(', ')} and #{names[-1]}."
-             when ->(_) { people } then "Talk to the people around #{place}."
+             when ->(_) { count_up && spread } then "Talk to people in several places, starting with #{place}."
+             when ->(_) { count_up && people } then "Talk to the people around #{place}."
              when 0 then "Talk to #{best.speaker} in #{place}."
              when 1
                if best.hidden then "Search around #{place}."

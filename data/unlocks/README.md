@@ -36,5 +36,6 @@ Hand-kept fixes, each a row the tool can't work out:
   an episode's start waits on listed before it (the build fails when one is missing). Each step is read from the maps:
   the pages that set the next value, or while the game counts up (Adds), every page that adds; shown as who to talk
   to (the page's first speaker), where to search (no graphic: the arrow leads to the area only) or where to head
-  (scenes that start by themselves).
+  (scenes that start by themselves). `Done` is set only where an episode ends on a value the game passes first
+  (Episode 16's volunteer errand runs at 50 and up before the battle sets 48); the steps then go on above it.
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).

@@ -219,25 +219,26 @@ class UnlocksToolTest < Minitest::Test
   # A made-up game whose story moves on by switches and a variable, as Reborn's does.
   class StoryGame < FakeGame
     S = Unlocks::Game::Setter
-    # kind, id, value, map, event, trigger, hidden, person, speaker, needs, adds, range, gates
+    # kind, id, value, map, event, trigger, hidden, person, speaker, needs, adds, range, gates, page
     SETTERS = [
-      S.new(:switch, 30, 1, 4, 1, 3, false, true, 'Ame', nil, false, nil, []),                   # a scene on arrival
-      S.new(:switch, 31, 1, 4, 2, 0, false, true, 'Julia', nil, false, nil, []),
-      S.new(:variable, 56, 1, 2, 5, 0, false, true, 'Victoria', nil, false, nil, [31]),          # waits on switch 31
-      S.new(:variable, 56, 2, 2, 6, 0, true, false, nil, nil, false, nil, []),                   # something hidden
-      S.new(:variable, 56, 2, 11, 9, 0, false, true, 'Victoria', [56, 3], false, [3, nil], []),  # not live until 3
-      S.new(:variable, 56, 5, 11, 7, 1, false, false, nil, [56, 2], false, [2, nil], []),        # walk onto a spot
-      S.new(:variable, 56, 5, 11, 8, 1, false, false, nil, [56, 2], false, [2, nil], []),
-      S.new(:variable, 56, 6, 11, 8, 0, false, false, nil, [56, 5], false, [5, nil], []),        # a thing to examine
+      S.new(:switch, 30, 1, 4, 1, 3, false, true, 'Ame', nil, false, nil, [], 0),                   # a scene on arrival
+      S.new(:switch, 31, 1, 4, 2, 0, false, true, 'Julia', nil, false, nil, [], 0),
+      S.new(:variable, 56, 1, 2, 5, 0, false, true, 'Victoria', nil, false, nil, [31], 0),          # waits on switch 31
+      S.new(:variable, 56, 2, 2, 6, 0, true, false, nil, nil, false, nil, [], 0),                   # something hidden
+      S.new(:variable, 56, 2, 11, 9, 0, false, true, 'Victoria', [56, 3], false, [3, nil], [], 0),  # not live until 3
+      S.new(:variable, 56, 5, 11, 7, 1, false, false, nil, [56, 2], false, [2, nil], [], 0),        # walk onto a spot
+      S.new(:variable, 56, 5, 11, 8, 1, false, false, nil, [56, 2], false, [2, nil], [], 0),
+      S.new(:variable, 56, 6, 11, 8, 0, false, false, nil, [56, 5], false, [5, nil], [], 0),        # a thing to examine
       # A count-up: two people each add 1 at 6 and up, then a set waits for 8 in a branch.
-      S.new(:variable, 56, 1, 2, 20, 0, false, true, 'Cain', [56, 6], true, [6, nil], []),
-      S.new(:variable, 56, 1, 4, 21, 0, false, true, 'Anna', [56, 6], true, [6, nil], []),
-      S.new(:variable, 56, 9, 2, 22, 0, false, true, 'Ame', [56, 6], false, [8, nil], []),
+      S.new(:variable, 56, 1, 2, 20, 0, false, true, 'Cain', [56, 6], true, [6, nil], [], 0),
+      S.new(:variable, 56, 1, 4, 21, 0, false, true, 'Anna', [56, 6], true, [6, nil], [], 0),
+      S.new(:variable, 56, 9, 2, 22, 0, false, true, 'Ame', [56, 6], false, [8, nil], [], 0),
       # Monitors that add 1 with nothing saying when, after the last set; the game tests up to 11.
-      S.new(:variable, 56, 1, 11, 30, 0, true, false, nil, nil, true, nil, []),
-      S.new(:variable, 56, 1, 11, 31, 0, true, false, nil, nil, true, nil, [])
+      S.new(:variable, 56, 1, 11, 30, 0, true, false, nil, nil, true, nil, [], 0),
+      S.new(:variable, 56, 1, 11, 31, 0, true, false, nil, nil, true, nil, [], 0)
     ].freeze
     def setters; SETTERS; end
+    def pages; { [11, 7] => [[[56, 2], false], [[56, 4], false]] }; end   # a blank page takes over at 4
     def tested(var); var == 56 ? [3, 11, 40] : []; end
     def turned_off; { 31 => [4] }; end
     def flag_name(kind, id)
@@ -258,13 +259,25 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [
       [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 5]], false],
       [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6]], true],   # not Big Top's, live at 3
-      [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],                       # 2..4 share one step
+      [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],
+      [4, 'Head to Big Top.', 'Big Top', nil, [[11, 8]], false],                                # 11:7 is blank from 4
       [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false],
       [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false],   # the count-up
       [8, 'Talk to Ame in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 22]], false],
       [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30], [11, 31]], true]                 # no grinding heading
     ], variable[4]
     assert_empty b.problems
+  end
+
+  # Episode 16 runs an errand above its done value: the steps go on there, and back down to it.
+  def test_a_done_value_below_an_errand_keeps_the_errand_steps
+    b = story_builder
+    variable = b.send(:tracker, :variable, 56, 2, 6)
+    assert_equal 6, variable[3]
+    froms = variable[4].map(&:first)
+    refute_includes froms, 6
+    assert_includes froms, 9
+    assert_match(/never reaches its done value 7/, b.tap { |x| x.send(:tracker, :variable, 56, 2, 7) }.problems.last)
   end
 
   def test_story_flags_that_cant_mark_progress_or_come_out_of_order_fail_the_build

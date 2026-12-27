@@ -40,12 +40,13 @@ module BadgeUnlocks
 
     # The step a quest's trackers say the save is on, as [episode, step], or nil once it's done. The quest is at its
     # furthest tracker the save has started (a switch on, a variable above 0); when that one is done, at the next one's
-    # first step. A step is [from value, what to do, place, walkthrough heading, spots, near].
+    # first step. A tracker is done at its done value, or past it unless it has steps there (an errand the game runs
+    # above it first). A step is [from value, what to do, place, walkthrough heading, spots, near].
     def quest_step(trackers)
       index = trackers.rindex { |tracker| flag(tracker) > 0 } || 0
       tracker = trackers[index]
       value = flag(tracker)
-      if value >= tracker[3]
+      if value == tracker[3] || (value > tracker[3] && tracker[4].last[0] < tracker[3])
         tracker = trackers[index + 1]
         return nil unless tracker
         value = 0

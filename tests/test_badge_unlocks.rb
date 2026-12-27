@@ -373,6 +373,9 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal "Talk to Shade in Yureyu Power Plant.", at.call(all_e1.merge(134 => true), 104 => 32)
     assert_equal "Talk to the people around Ametrine City.", at.call(all_e1, 193 => 2)
     assert_equal "Talk to Adrienn, Arc and Victoria.", at.call(all_e1.merge(479 => true), 339 => 1)
+    assert_match(/\ATalk to people in several places/, at.call(all_e1.merge(479 => true), 339 => 50))   # the errand
+    assert_equal "Talk to Adrienn in Coral Gym (renovated).", at.call(all_e1.merge(479 => true), 339 => 55)
+    refute_match(/Coral Gym/, at.call(all_e1.merge(479 => true), 339 => 48).to_s)   # 48 ends Episode 16
   ensure
     $game_switches = $game_variables = nil
   end
