@@ -1,6 +1,7 @@
 # Reborn Tools: what the pack's mods share. Keep this file; the others can each be deleted.
 #
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
+#  - RebornDraft: the draft connector's roster, for mods that favour or mark drafted Pokémon.
 #  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and room for all of them on screen.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
 #    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing. It installs only a
@@ -77,6 +78,30 @@ module RebornHook
       end
       mod.send(:private, name) if owner.private_method_defined?(name)
       owner.prepend(mod) unless owner.ancestors.include?(mod)
+    end
+  end
+end
+
+# The draft connector's roster (macbrack/pk-draft-connector, DraftRoster), for the mods that favour or mark drafted
+# Pokémon. The connector is optional and loads after the pack, so it is looked up at each call; without it, or while
+# its draft isn't in force (no link, an empty roster, playing as someone else), in_force? is false.
+module RebornDraft
+  class << self
+    def in_force?
+      !!(defined?(DraftRoster) && DraftRoster.respond_to?(:in_force?) && DraftRoster.respond_to?(:drafted?) &&
+         DraftRoster.in_force?)
+    end
+
+    # A screen showing drafted marks opened: have the connector read its roster now, as it does for the party and PC.
+    def soon
+      DraftRoster.soon if defined?(DraftRoster) && DraftRoster.respond_to?(:soon)
+    end
+
+    # Whether a species in this form is drafted: a pick is a whole family, and a regional form drafted on its own is
+    # told apart from the base form (DraftRoster.drafted?). Ask only while in_force?.
+    def drafted?(species, form)
+      data = $cache.pkmn[species, form] || $cache.pkmn[species]
+      !!(data && DraftRoster.drafted?(data.dexnum, form))
     end
   end
 end

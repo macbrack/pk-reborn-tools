@@ -191,6 +191,41 @@ class AreaEncountersTest < Minitest::Test
     assert_equal [54.5, 45.5], pages.first.entries.map { |e| e.chance.round(1) }
   end
 
+  # The draft connector's marks, by its roster and the player's choice; nothing without it or its draft.
+  module FakeRoster
+    def self.in_force?; $in_force; end
+    def self.drafted?(dexnum, form); dexnum == 16 && form == 0; end   # Pidgey's family, base form
+    def self.soon; $soon = true; end
+  end
+  module FakeMarks
+    def self.mark(drafted); drafted ? :check : :cross; end   # "Both", the connector's default
+  end
+  Dex = Struct.new(:dexnum)
+  class DexCache
+    def [](species, form = 0); Dex.new({ PIDGEY: 16, RATTATA: 19 }[species]); end
+  end
+
+  def test_draft_marks_follow_the_roster_and_the_players_choice
+    $cache.pkmn = DexCache.new
+    pidgey = AreaEncounters::Entry.new(:PIDGEY, 0, 2, 4, 50.0)
+    rattata = AreaEncounters::Entry.new(:RATTATA, 0, 2, 4, 50.0)
+    assert_nil AreaEncounters.draft_mark(pidgey), 'no connector'
+    Object.const_set(:DraftRoster, FakeRoster)
+    $in_force = false
+    assert_nil AreaEncounters.draft_mark(pidgey), 'no draft in force'
+    $in_force = true
+    assert_nil AreaEncounters.draft_mark(pidgey), 'an older connector without DraftMarks'
+    Object.const_set(:DraftMarks, FakeMarks)
+    assert_equal [:check, :cross], [AreaEncounters.draft_mark(pidgey), AreaEncounters.draft_mark(rattata)]
+    alolan = AreaEncounters::Entry.new(:PIDGEY, 1, 2, 4, 50.0)
+    assert_equal :cross, AreaEncounters.draft_mark(alolan), 'a form drafted apart from the base form'
+    RebornDraft.soon
+    assert $soon, 'opening the screen reads the roster now'
+  ensure
+    Object.send(:remove_const, :DraftRoster) if defined?(DraftRoster)
+    Object.send(:remove_const, :DraftMarks) if defined?(DraftMarks)
+  end
+
   def test_spans_join_across_midnight
     assert_equal "20:00-6:00", AreaEncounters.spans([0, 1, 2, 3, 4, 5, 20, 21, 22, 23])
     assert_equal "6:00-12:00, 17:00-19:00", AreaEncounters.spans([6, 7, 8, 9, 10, 11, 17, 18])
