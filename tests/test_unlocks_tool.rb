@@ -216,48 +216,81 @@ class UnlocksToolTest < Minitest::Test
     assert_empty b.problems
   end
 
-  # A made-up game whose story moves on by a switch and a variable, as Reborn's does.
+  # A made-up game whose story moves on by switches and a variable, as Reborn's does.
   class StoryGame < FakeGame
     S = Unlocks::Game::Setter
-    # kind, id, value, map, event, trigger, hidden, person, speaker, needs
+    # kind, id, value, map, event, trigger, hidden, person, speaker, needs, adds, range, gates
     SETTERS = [
-      S.new(:switch, 30, 1, 4, 1, 3, false, true, 'Ame', nil),                 # a scene starts on arrival
-      S.new(:variable, 56, 1, 2, 5, 0, false, true, 'Victoria', nil),          # talk to Victoria
-      S.new(:variable, 56, 2, 2, 6, 0, true, false, nil, nil),                 # something hidden
-      S.new(:variable, 56, 2, 11, 9, 0, false, true, 'Victoria', [56, 3]),     # a page not live until 3
-      S.new(:variable, 56, 5, 11, 7, 1, false, false, nil, [56, 2]),           # walk onto a spot
-      S.new(:variable, 56, 5, 11, 8, 1, false, false, nil, [56, 2]),
-      S.new(:variable, 56, 6, 11, 8, 0, false, false, nil, [56, 5])            # a thing to examine
+      S.new(:switch, 30, 1, 4, 1, 3, false, true, 'Ame', nil, false, nil, []),                   # a scene on arrival
+      S.new(:switch, 31, 1, 4, 2, 0, false, true, 'Julia', nil, false, nil, []),
+      S.new(:variable, 56, 1, 2, 5, 0, false, true, 'Victoria', nil, false, nil, [31]),          # waits on switch 31
+      S.new(:variable, 56, 2, 2, 6, 0, true, false, nil, nil, false, nil, []),                   # something hidden
+      S.new(:variable, 56, 2, 11, 9, 0, false, true, 'Victoria', [56, 3], false, [3, nil], []),  # not live until 3
+      S.new(:variable, 56, 5, 11, 7, 1, false, false, nil, [56, 2], false, [2, nil], []),        # walk onto a spot
+      S.new(:variable, 56, 5, 11, 8, 1, false, false, nil, [56, 2], false, [2, nil], []),
+      S.new(:variable, 56, 6, 11, 8, 0, false, false, nil, [56, 5], false, [5, nil], []),        # a thing to examine
+      # A count-up: two people each add 1 at 6 and up, then a set waits for 8 in a branch.
+      S.new(:variable, 56, 1, 2, 20, 0, false, true, 'Cain', [56, 6], true, [6, nil], []),
+      S.new(:variable, 56, 1, 4, 21, 0, false, true, 'Anna', [56, 6], true, [6, nil], []),
+      S.new(:variable, 56, 9, 2, 22, 0, false, true, 'Ame', [56, 6], false, [8, nil], []),
+      # Monitors that add 1 with nothing saying when, after the last set; the game tests up to 11.
+      S.new(:variable, 56, 1, 11, 30, 0, true, false, nil, nil, true, nil, []),
+      S.new(:variable, 56, 1, 11, 31, 0, true, false, nil, nil, true, nil, [])
     ].freeze
     def setters; SETTERS; end
-    def flag_name(kind, id); { [:switch, 30] => 'Intro Done', [:variable, 56] => 'E2 Story' }[[kind, id]]; end
+    def tested(var); var == 56 ? [3, 11, 40] : []; end
+    def turned_off; { 31 => [4] }; end
+    def flag_name(kind, id)
+      { [:switch, 30] => 'Intro Done', [:switch, 31] => 'Met', [:variable, 56] => 'E2 Story' }[[kind, id]]
+    end
+  end
+
+  def story_builder(episodes = {})
+    walk = Struct.new(:finds, :shops, :tutors, :episodes).new([], [], [], episodes)
+    Unlocks::Builder.new(StoryGame.new, walk)
   end
 
   def test_the_story_steps_come_from_what_moves_each_tracker_on
-    walk = Struct.new(:finds, :shops, :tutors, :episodes).new([], [], [], { 1 => ['Episode 1', []],
-                                                                         2 => ['Episode 2', ['Beryl Ward & Cemetery']] })
-    b = Unlocks::Builder.new(StoryGame.new, walk)
+    b = story_builder(1 => ['Episode 1', []], 2 => ['Episode 2', ['Beryl Ward & Cemetery', 'Big Top Trainers 2']])
     switch, variable = [b.send(:tracker, :switch, 30, 1), b.send(:tracker, :variable, 56, 2)]
     assert_equal [:switch, 30, 'Episode 1', 1, [[0, 'Head to Peridot Ward.', 'Peridot Ward', nil, [[4, 1]], true]]], switch
-    assert_equal [:variable, 56, 'Episode 2', 6], variable.first(4)
+    assert_equal [:variable, 56, 'Episode 2', 11], variable.first(4)   # 9 is the last set; two monitors carry it to 11
     assert_equal [
       [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 5]], false],
       [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6]], true],   # not Big Top's, live at 3
       [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],                       # 2..4 share one step
-      [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false]
+      [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false],
+      [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false],   # the count-up
+      [8, 'Talk to Ame in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 22]], false],
+      [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30], [11, 31]], true]                 # no grinding heading
     ], variable[4]
     assert_empty b.problems
   end
 
-  def test_a_story_flag_the_game_names_otherwise_or_never_sets_fails_the_build
-    walk = Struct.new(:finds, :shops, :tutors, :episodes).new([], [], [], {})
-    b = Unlocks::Builder.new(StoryGame.new, walk)
+  def test_story_flags_that_cant_mark_progress_or_come_out_of_order_fail_the_build
+    b = story_builder
     b.send(:tracker, :variable, 77, 3)
     assert_match(/nothing in the game sets variable 77/, b.problems.last)
-    Unlocks.stub(:rows, ->(file) { file == 'story.csv' ? [{ 'Episode' => '2', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E3 Story' }] : [] }) do
-      b.send(:story)
-    end
+    rows = ->(list) { ->(file) { file == 'story.csv' ? list : [] } }
+    row = ->(kind, id, name) { { 'Episode' => '1', 'Kind' => kind, 'Id' => id, 'Name' => name } }
+    Unlocks.stub(:rows, rows.call([row.call('variable', '56', 'E3 Story')])) { b.send(:story) }
     assert_match(/variable 56 is "E2 Story" in the game, not "E3 Story"/, b.problems.last)
+    Unlocks.stub(:rows, rows.call([row.call('variable', '56', 'E2 Story')])) { b.send(:story) }
+    assert_match(/variable 56 starts only once switch 31 is on: list it before/, b.problems.last)
+    b.problems.clear
+    Unlocks.stub(:rows, rows.call([row.call('switch', '31', 'Met'), row.call('variable', '56', 'E2 Story')])) { b.send(:story) }
+    assert_equal ['story.csv: switch 31 is turned off again on map 4'], b.problems   # listed, so 56 may follow it
+  end
+
+  def test_a_heading_is_the_places_own_or_the_one_unambiguous_one
+    b = story_builder
+    headings = ['Grand Hall Trainers 6', 'Reshiram Route: Fiore Gym', 'Zekrom Route: Fiore Gym', 'Lapis Ward Orphanage',
+                'Lapis Ward Orphanage Again', 'Route 3 & LCCC']
+    assert_nil b.send(:heading, headings, 'Grand Hall')
+    assert_nil b.send(:heading, headings, 'Fiore Gym')
+    assert_nil b.send(:heading, headings, 'Lapis Ward')   # two hold it
+    assert_nil b.send(:heading, headings, '???')
+    assert_equal 'Route 3 & LCCC', b.send(:heading, headings, 'LCCC')
   end
 
   def test_the_walkthrough_keeps_each_episodes_title_and_headings

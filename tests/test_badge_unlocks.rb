@@ -318,8 +318,8 @@ class BadgeUnlocksTest < Minitest::Test
     }
   RUBY
 
-  def story_line(switches: {}, variables: {})
-    File.write(BadgeUnlocks::FILE, STORY)
+  def story_line(switches: {}, variables: {}, data: STORY)
+    File.write(BadgeUnlocks::FILE, data)
     BadgeUnlocks.forget
     $game_switches = Switches.new
     switches.each { |id, on| $game_switches[id] = on }
@@ -364,5 +364,16 @@ class BadgeUnlocksTest < Minitest::Test
     steps = trackers.flat_map { |t| t[4] }
     assert_empty steps.reject { |from, todo, place, _, spots, near| from.is_a?(Integer) && todo.end_with?(".") && place.match?(/[A-Za-z]/) && !spots.empty? && [true, false].include?(near) }
     trackers.each { |t| assert_equal 0, t[4].first[0], t.first(2).inspect }   # a tracker's first step starts at 0
+    # Real saves at points the game moves on by counting up, or by a badge between episodes.
+    e1 = [30, 31, 33, 36, 37, 46, 47, 48, 49, 55, 58, 59, 61, 62]
+    all_e1 = e1.to_h { |id| [id, true] }
+    at = ->(switches, variables) { story_line(switches: switches, variables: variables, data: File.read(File.join(ROOT, BadgeUnlocks::FILE))).detail.first }
+    assert_equal "Head to Grand Hall.", at.call({ 30 => true, 31 => true }, {})   # the starter scene's switch goes off again
+    assert_equal "Search around Yureyu Power Plant.", at.call(all_e1.merge(134 => true), 56 => 22, 77 => 18, 92 => 19, 104 => 28)
+    assert_equal "Talk to Shade in Yureyu Power Plant.", at.call(all_e1.merge(134 => true), 104 => 32)
+    assert_equal "Talk to the people around Ametrine City.", at.call(all_e1, 193 => 2)
+    assert_equal "Talk to Adrienn, Arc and Victoria.", at.call(all_e1.merge(479 => true), 339 => 1)
+  ensure
+    $game_switches = $game_variables = nil
   end
 end

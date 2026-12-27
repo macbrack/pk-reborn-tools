@@ -31,8 +31,10 @@ Hand-kept fixes, each a row the tool can't work out:
 - `places.csv`: maps no location sheet names, with the section they open in; `Under=yes` makes it the earliest for
   every map under it (the renovated city reuses the old maps' names).
 - `story.csv`: the main story's trackers in play order, each with the name the game gives it (the build fails if the
-  game names that switch or variable otherwise). Episode 1 moves on by switches (only the ones every player sets, in
-  order), each later episode by its own story variable. Each step is read from the maps: the pages that set the next
-  value, as who to talk to (the page's first speaker), where to search (no graphic: the arrow leads to the area only)
-  or where to head (scenes that start by themselves).
+  game names that switch or variable otherwise). Episode 1 moves on by switches (only ones that stay on: the build
+  fails on a switch something turns off again), each later episode by its own story variable, with the badge switch
+  an episode's start waits on listed before it (the build fails when one is missing). Each step is read from the maps:
+  the pages that set the next value, or while the game counts up (Adds), every page that adds; shown as who to talk
+  to (the page's first speaker), where to search (no graphic: the arrow leads to the area only) or where to head
+  (scenes that start by themselves).
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).
