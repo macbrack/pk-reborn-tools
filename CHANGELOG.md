@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.18.0 - 2026-12-27
+- A league's draft can now limit Reborn Tools: its admins can keep a mod off, or keep the candy and EV amounts at most so much. With the draft connector linked, the limits hold only while you play the draft's save, and the game tells you once which of your settings it holds lower. Your own settings are kept and come back in your other saves.
+
 ## 1.17.1 - 2026-12-27
 - While you move a held item in the PC, the box hand closes around the item's icon, and goes back to normal when you place it or back out.
 
