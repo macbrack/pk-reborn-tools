@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.19.0 - 2026-12-27
+- Guide: pick any item (in a list, a shop's stock, a Department Store floor or a search) to see its description, its price and how many you have, as your game has them.
+
 ## 1.18.0 - 2026-12-27
 - A league's draft can now limit Reborn Tools: its admins can keep a mod off, or keep the candy and EV amounts at most so much. With the draft connector linked, the limits hold only while you play the draft's save, and the game tells you once which of your settings it holds lower. Your own settings are kept and come back in your other saves.
 
