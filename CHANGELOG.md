@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.9.1 - 2026-12-27
+- With a draft linked, the Magnetic Lure now picks uncaught undrafted Pokémon before drafted ones you've already caught. Uncaught drafted Pokémon still come first.
+
 ## 1.9.0 - 2026-12-26
 - The Breeder: an old man by the Pokémon Center counter in the Grand Hall trades any Egg for a level 100 shiny Ditto with perfect IVs. It breeds like any Ditto but never battles.
 
