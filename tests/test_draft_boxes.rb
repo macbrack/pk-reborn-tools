@@ -81,6 +81,23 @@ class PokemonStorageScreen
   end
 end
 
+# The two callers that tell the player where a Pokémon went (Battle_Modules.rb / AllGen's Battle.rb, Utilities.rb):
+# each reads the current box first and says it "was full" whenever the Pokémon landed elsewhere.
+module PokeBattle_BattleCommon
+  def pbStorePokemon(pokemon)
+    oldcurbox = $PokemonStorage.currentBox
+    storedbox = $PokemonStorage.pbStoreCaught(pokemon)
+    $said << (storedbox == oldcurbox ? "stored in #{storedbox}" : "#{oldcurbox} was full")
+  end
+end
+class Battle; include PokeBattle_BattleCommon; end
+
+def addPkmnToPartyOrPC(pokemon)
+  oldcurbox = $PokemonStorage.currentBox
+  storedbox = $PokemonStorage.pbStoreCaught(pokemon)
+  $said << (storedbox == oldcurbox ? "stored in #{storedbox}" : "#{oldcurbox} was full")
+end
+
 load_core
 load_mod('zzzz_draft_boxes')
 load_mod('zzzz_draft_boxes')   # an F12 soft reset loads every mod again: still one hook
@@ -113,6 +130,18 @@ class DraftBoxesTest < Minitest::Test
     assert_equal 2, storage.pbStoreCaught(mon('Zu', :ZUBAT))
     assert_equal 'Zu', storage[2, 1].name
     assert_equal 0, storage.currentBox
+  end
+
+  def test_a_catch_or_gift_never_says_a_box_was_full_when_it_wasnt
+    $said = []
+    $PokemonStorage = PokemonStorage.new(4)
+    $PokemonStorage.currentBox = 1
+    Battle.new.pbStorePokemon(mon('Zu', :ZUBAT))
+    addPkmnToPartyOrPC(mon('Pika', :PIKACHU))
+    assert_equal ['stored in 3', 'stored in 0'], $said
+    assert_equal 'Zu', $PokemonStorage[3, 0].name
+    assert_equal 'Pika', $PokemonStorage[0, 0].name
+    assert_equal 1, $PokemonStorage.currentBox
   end
 
   def test_eggs_follow_their_species

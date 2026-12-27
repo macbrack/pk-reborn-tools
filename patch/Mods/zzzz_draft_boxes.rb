@@ -37,6 +37,21 @@ module DraftBoxes
       order.find { |box| storage.pbFirstFreePos(box) >= 0 }
     end
 
+    # Runs the block with the storage's current box pointed at the box this Pokémon belongs in, then puts the current
+    # box back, so the PC still opens where the player left it. The game stores in the current box when it has room.
+    def pointed(storage, pkmn)
+      box = storage && pkmn && active? && box_for(storage, pkmn)
+      return yield unless box
+
+      current = storage.currentBox
+      storage.currentBox = box
+      begin
+        yield
+      ensure
+        storage.currentBox = current
+      end
+    end
+
     # Moves every stored Pokémon to its side. The whole layout is planned first and written only if it holds exactly
     # the Pokémon found, each once, so none can be lost or doubled. Returns [first side's count, other side's count],
     # or nil if the plan didn't check out (nothing moved).
@@ -96,19 +111,20 @@ RebornSettings.add(DraftBoxes::SETTING, "Draft Boxes",
                    labels: ["Off", "Drafted first", "Undrafted first"], default: 'drafted_first')
 
 # Every Pokémon the game stores by itself passes through here (Battle_Peer.rb, Utilities.rb, AllGen's copy of this
-# method). The game puts it in the current box if that has room; it is pointed at the box chosen here instead, and
-# the current box is put back, so the PC still opens where the player left it.
+# method).
 RebornHook.around('PokemonStorage', :pbStoreCaught, :draft_boxes) do |game, pkmn|
-  box = DraftBoxes.active? && DraftBoxes.box_for(self, pkmn)
-  next game.call(pkmn) unless box
+  DraftBoxes.pointed(self, pkmn) { game.call(pkmn) }
+end
 
-  current = @currentBox
-  @currentBox = box
-  begin
-    game.call(pkmn)
-  ensure
-    @currentBox = current
-  end
+# A catch (Battle_Modules.rb, AllGen's Battle.rb) and a gift (Utilities.rb) read the current box before storing and
+# say it "was full" when the Pokémon lands elsewhere, so they are pointed already: the message stays true. A party
+# member sent over instead is pointed again on its own way into the PC.
+RebornHook.around('PokeBattle_BattleCommon', :pbStorePokemon, :draft_boxes) do |game, pokemon, *rest|
+  DraftBoxes.pointed($PokemonStorage, pokemon) { game.call(pokemon, *rest) }
+end
+
+RebornHook.around('Object', :addPkmnToPartyOrPC, :draft_boxes) do |game, pokemon, *rest|
+  DraftBoxes.pointed($PokemonStorage, pokemon) { game.call(pokemon, *rest) }
 end
 
 # The box menu (Jump, Wallpaper, ..., Sort Box, Sort PC, Cancel) gets "Sort by Draft" above Cancel.
