@@ -33,6 +33,20 @@ BADGEFORCUT = 1
 BADGEFORSURF = 3
 LEVELCAPS = [20, 25, 35, 40, 45].freeze
 def pbPlayDecisionSE; end
+def pbUpdateSpriteHash(_sprites); end
+# The buttons as the game reads them: the one pressed this frame.
+module Input
+  B = :b
+  C = :c
+  Y = :y
+  UP = :up
+  DOWN = :down
+  class << self
+    attr_accessor :pressed
+    def trigger?(button) = button == pressed
+    def repeat?(button) = button == pressed
+  end
+end
 
 # The Guide arrow as the Guide sees it: started with a line's way, stopped, asked whether it's on.
 module GuideArrow
@@ -430,8 +444,8 @@ class BadgeUnlocksTest < Minitest::Test
     scene.instance_variable_get(:@views) << details
     scene.send(:act, details.rows.first)
     assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil }], GuideArrow.started
-    assert_equal ["Showing the way", true], [details.rows.first.text, details.rows.first.done]
-    assert_equal "Showing the way", scene.send(:open, tm).rows.first.text
+    assert_equal ["Stop showing the way", true], [details.rows.first.text, details.rows.first.done]
+    assert_equal "Stop showing the way", scene.send(:open, tm).rows.first.text
 
     view = scene.send(:badge_view)
     assert_equal ["Stop showing the way", ["TM57"]], [view.rows.first.text, view.rows.first.detail]
@@ -449,5 +463,30 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal ["Show the way", "Fire Stone - 2100"], stock.rows.first(2).map(&:text)
     assert_equal 4, stock.rows.size
     assert_equal 3, shop.goods.size   # the shop's own list is left as it was
+  end
+
+  # The registered-item button, as the player has it bound, turns the arrow on and off on the line itself, and the
+  # line says so.
+  def test_the_registered_item_button_shows_the_way_from_the_line
+    scene = Scene_BadgeUnlocks.new
+    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
+    tms = Scene_BadgeUnlocks::View.new("TMs", category(1, "TMs"), 0, 0)
+    scene.instance_variable_set(:@views, [scene.send(:badge_view), tms])
+    $drawn = []
+    scene.send(:refresh)
+    assert($drawn.any? { |t| t[0].include?("registered-item button") })
+    Input.pressed = Input::Y
+    scene.update
+    assert_equal "TM57", GuideArrow.target.name
+    assert_equal "Stop showing the way", scene.send(:open, tms.rows.first).rows.first.text
+    scene.update
+    refute GuideArrow.active?
+    assert_equal "Show the way", scene.send(:open, tms.rows.first).rows.first.text
+    tms.index = 0
+    scene.instance_variable_set(:@views, [scene.send(:badge_view)])
+    scene.update   # a line with no way: nothing happens
+    refute GuideArrow.active?
+  ensure
+    Input.pressed = nil
   end
 end
