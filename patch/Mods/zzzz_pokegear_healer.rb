@@ -38,16 +38,5 @@ module PokegearHealer
   end
 end
 
-RebornHook.around('Scene_Pokegear', :setup, :healer) do |game|
-  game.call
-  @cmdHeal = -1
-  next unless PokegearHealer.available?
-  @cmdHeal = @buttons.length
-  @buttons[@cmdHeal] = _INTL(PokegearHealer::LABEL)
-end
-
-RebornHook.around('Scene_Pokegear', :checkChoice, :healer) do |game|
-  next game.call unless @cmdHeal && @cmdHeal >= 0 && @sprites["command_window"].index == @cmdHeal
-  pbPlayDecisionSE()
-  PokegearHealer.heal_party
-end
+RebornPokegear.add(:healer, PokegearHealer::LABEL,
+                   shown: -> { PokegearHealer.available? }, open: ->(_index) { PokegearHealer.heal_party })

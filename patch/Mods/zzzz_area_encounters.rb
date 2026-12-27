@@ -1,0 +1,257 @@
+# Area Encounters: an "Encounters" button in the Reborn Pokégear that lists, with icons, every wild Pokémon the player
+# could meet from the spot they are standing on: walking or surfing there, fishing in the water they face, and the
+# Headbutt tree or Rock Smash rock they face. Each time-of-day table is its own page. Nothing about encounters changes.
+#
+# Which table applies where mirrors the game, so keep these in step with it:
+#  - walking and surfing: PokemonEncounters#pbEncounterType, #isEncounterPossibleHere? and #pbGenerateEncounter's
+#    rate check (patch/Mods/Encounters.rb under AllGen, Scripts/Encounters.rb without);
+#  - fishing: the rods' guard in ItemHandlers::UseInField[:OLDROD] (Scripts/ItemEffects.rb);
+#  - Headbutt and Rock Smash: the "HeadbuttTree" and "Rock" event checks in Scripts/HiddenMoves.rb.
+# Weather never changes Reborn's encounter tables, so there are no weather pages.
+
+module AreaEncounters
+  LABEL = "Encounters".freeze
+  RODS = [[:OldRod, "Old Rod"], [:GoodRod, "Good Rod"], [:SuperRod, "Super Rod"]].freeze
+  TIMES = { LandMorning: "Morning", LandDay: "Day", LandNight: "Night" }.freeze
+
+  # One list on the screen. `now` marks the walking table in force at this hour.
+  Page = Struct.new(:title, :note, :now, :entries)
+  # One species in a table: its form (for the icon), its level range and its chance in percent.
+  Entry = Struct.new(:species, :form, :min, :max, :chance)
+
+  # A species' wild form as the game picks it (its OnCreation code), as of `time`. Random picks show the first form.
+  class FormClock
+    def initialize(time)
+      @time = time
+    end
+
+    def pbGetTimeNow
+      @time
+    end
+
+    def rand(*)
+      0
+    end
+  end
+
+  class << self
+    # Every page for the player's spot, walking or surfing first. Empty where nothing can be met.
+    def pages
+      map = $cache.mapdata[$game_map.map_id]
+      return [] unless map
+      (walking_pages(map) + facing_pages(map)).compact
+    end
+
+    # The table a step here draws from at `time`, as pbEncounterType picks it, or nil.
+    def step_type(map, time)
+      encounters = $PokemonEncounters
+      return :Water if $PokemonGlobal && $PokemonGlobal.surfing
+      return :Cave if encounters.isCave?
+      return nil unless encounters.isGrass?
+      type = :Land
+      type = :LandNight if map.LandNight && PBDayNight.isNight?(time)
+      type = :LandDay if map.LandDay && PBDayNight.isDay?(time)
+      type = :LandMorning if map.LandMorning && PBDayNight.isMorning?(time)
+      type
+    end
+
+    def walking_pages(map)
+      return [] unless $PokemonEncounters.isEncounterPossibleHere?
+      now = pbGetTimeNow
+      current = step_type(map, now)
+      return [] unless current && steps?(map, current)
+      return [page(map, current, "Surfing", nil, now, now: true)] if current == :Water
+      return [page(map, current, "Cave", nil, now, now: true)] if current == :Cave
+      hours = (0...24).group_by { |hour| step_type(map, at_hour(now, hour)) }
+      hours.map do |type, list|
+        label = TIMES[type] || (hours.size == 1 ? nil : "Other times")
+        title = label ? "Walking: #{label}" : "Walking"
+        title += " (now)" if type == current && hours.size > 1
+        time = type == current ? now : at_hour(now, list.first)
+        page(map, type, title, hours.size == 1 ? nil : spans(list), time, now: type == current)
+      end
+    end
+
+    def facing_pages(map)
+      now = pbGetTimeNow
+      found = []
+      RODS.each { |type, name| found << page(map, type, name, "Fishing in the water ahead", now) } if fishing?
+      event = $game_player.pbFacingEvent
+      return found unless event && event.list && event.list.length > 1
+      found << page(map, :Headbutt, "Headbutt", "The tree ahead", now) if event.name == "HeadbuttTree"
+      found << page(map, :RockSmash, "Rock Smash", "1 in 4 rocks hides one", now) if event.name == "Rock"
+      found
+    end
+
+    # True when a rod would work from here.
+    def fishing?
+      terrain = Kernel.pbFacingTerrainTag
+      ahead = $game_map.passable?($game_player.x, $game_player.y, $game_player.direction)
+      (pbIsWaterTag?(terrain) || pbIsGrimeTag?(terrain)) && (ahead || ($PokemonGlobal && $PokemonGlobal.surfing))
+    end
+
+    # Walking and surfing never start a battle while the map's rate for them is 0 or wild battles are off.
+    def steps?(map, type)
+      return false if $game_switches[:WildBattles]
+      rate = case type
+             when :Water then map.waterrate
+             when :Cave then map.caverate
+             else map.landrate
+             end
+      rate.to_i > 0
+    end
+
+    def page(map, type, title, note, time, now: false)
+      table = map.send(type)
+      return nil if table.nil? || table.empty?
+      Page.new(title, note, now, entries(table, time))
+    end
+
+    # One entry per species: its slots' chances added up and their level ranges joined. Likeliest first.
+    def entries(table, time)
+      list = table.map do |species, slots|
+        Entry.new(species, form_of(species, time), slots.map { |s| s[1] }.min, slots.map { |s| s[2] }.max,
+                  slots.sum { |s| s[0] })
+      end
+      list.each_with_index.sort_by { |e, i| [-e.chance, i] }.map(&:first)
+    end
+
+    def form_of(species, time)
+      data = $cache.pkmn[species]
+      code = data && data.formInit
+      return 0 if code.nil? || (code.respond_to?(:empty?) && code.empty?)
+      code = eval(code) if code.is_a?(String)
+      return 0 unless code.respond_to?(:call)
+      form = FormClock.new(time).instance_exec(&code)
+      form.is_a?(Integer) && data.hasForm?(form) ? form : 0
+    rescue StandardError, ScriptError   # one species' broken form code must not close the screen
+      0
+    end
+
+    def at_hour(now, hour)
+      Time.local(now.year, now.month, now.day, hour)
+    end
+
+    # Hours as clock spans, joined across midnight: [0..5, 20..23] reads "20:00-6:00".
+    def spans(hours)
+      runs = hours.slice_when { |a, b| b != a + 1 }.to_a
+      runs.unshift(runs.pop + runs.shift) if runs.size > 1 && runs.first.first == 0 && runs.last.last == 23
+      runs.map { |run| format("%d:00-%d:00", run.first, (run.last + 1) % 24) }.join(", ")
+    end
+  end
+end
+
+# The screen: one page at a time, Left/Right to turn, Up/Down to scroll a long list, B back to the Pokégear.
+class Scene_AreaEncounters
+  COLUMNS = 6
+  ROWS = 3
+  CELL_W = 84
+  CELL_H = 102
+  GRID_X = 4
+  GRID_Y = 72
+  WHITE = Color.new(248, 248, 248)
+  SHADOW = Color.new(40, 40, 40)
+  GOLD = Color.new(248, 208, 80)
+
+  def initialize(return_index = 0)
+    @return_index = return_index
+  end
+
+  def main
+    @pages = AreaEncounters.pages
+    @page = @pages.index(&:now) || 0
+    @row = 0
+    @viewport = Viewport.new(0, 0, Graphics.width, Graphics.height)
+    @viewport.z = 99999
+    @sprites = {}
+    @sprites["background"] = IconSprite.new(0, 0, @viewport)
+    @sprites["background"].setBitmap("Graphics/Pictures/Pokegear/pokegearbg")
+    @sprites["text"] = BitmapSprite.new(Graphics.width, Graphics.height, @viewport)
+    refresh
+    Graphics.transition
+    loop do
+      Graphics.update
+      Input.update
+      update
+      break if $scene != self
+    end
+    Graphics.freeze
+    pbDisposeSpriteHash(@sprites)
+    @viewport.dispose
+  end
+
+  def update
+    pbUpdateSpriteHash(@sprites)
+    if Input.trigger?(Input::B)
+      pbPlayCancelSE()
+      $scene = Scene_Pokegear.new(@return_index)
+    elsif Input.repeat?(Input::RIGHT) && @pages.size > 1
+      turn(1)
+    elsif Input.repeat?(Input::LEFT) && @pages.size > 1
+      turn(-1)
+    elsif Input.repeat?(Input::DOWN) && @row < last_row
+      scroll(1)
+    elsif Input.repeat?(Input::UP) && @row > 0
+      scroll(-1)
+    end
+  end
+
+  private
+
+  def turn(by)
+    pbPlayCursorSE()
+    @page = (@page + by) % @pages.size
+    @row = 0
+    refresh
+  end
+
+  def scroll(by)
+    pbPlayCursorSE()
+    @row += by
+    refresh
+  end
+
+  def last_row
+    page = @pages[@page]
+    page ? [(page.entries.size + COLUMNS - 1) / COLUMNS - ROWS, 0].max : 0
+  end
+
+  def refresh
+    bitmap = @sprites["text"].bitmap
+    bitmap.clear
+    pbSetSystemFont(bitmap)
+    text = [[_INTL("{1}", $game_map.name), 12, 6, 0, WHITE, SHADOW]]
+    page = @pages[@page]
+    unless page
+      text << [_INTL("No wild Pokémon here."), Graphics.width / 2, Graphics.height / 2 - 16, 2, WHITE, SHADOW]
+      return pbDrawTextPositions(bitmap, text)
+    end
+    text << [_INTL("< {1}/{2} >", @page + 1, @pages.size), Graphics.width - 12, 6, 1, WHITE, SHADOW] if @pages.size > 1
+    text << [_INTL(page.title), 12, 36, 0, page.now ? GOLD : WHITE, SHADOW]
+    pbDrawTextPositions(bitmap, text)
+    pbSetSmallFont(bitmap)
+    small = []
+    small << [_INTL(page.note), Graphics.width - 12, 42, 1, WHITE, SHADOW] if page.note
+    page.entries.drop(@row * COLUMNS).first(COLUMNS * ROWS).each_with_index do |entry, i|
+      x = GRID_X + (i % COLUMNS) * CELL_W
+      y = GRID_Y + (i / COLUMNS) * CELL_H
+      draw_icon(bitmap, entry, x + (CELL_W - 64) / 2, y)
+      middle = x + CELL_W / 2
+      levels = entry.min == entry.max ? _INTL("Lv. {1}", entry.min) : _INTL("Lv. {1}-{2}", entry.min, entry.max)
+      small << [getMonName(entry.species, entry.form), middle, y + 56, 2, WHITE, SHADOW]
+      small << [levels, middle, y + 72, 2, WHITE, SHADOW]
+      small << [_INTL("{1}%", entry.chance), middle, y + 86, 2, GOLD, SHADOW]
+    end
+    small << [_INTL("More below"), Graphics.width / 2, Graphics.height - 18, 2, GOLD, SHADOW] if @row < last_row
+    pbDrawTextPositions(bitmap, small)
+  end
+
+  def draw_icon(bitmap, entry, x, y)
+    icon = pbIconBitmap(entry.species, entry.form)
+    bitmap.blt(x, y, icon, Rect.new(0, 0, 64, 64))
+    icon.dispose
+  end
+end
+
+RebornPokegear.add(:encounters, AreaEncounters::LABEL,
+                   shown: -> { true }, open: ->(index) { $scene = Scene_AreaEncounters.new(index) })

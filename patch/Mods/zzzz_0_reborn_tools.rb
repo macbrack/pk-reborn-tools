@@ -1,6 +1,7 @@
 # Reborn Tools: what the pack's mods share. Keep this file; the others can each be deleted.
 #
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
+#  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and room for all of them on screen.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
 #    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing. It installs only a
 #    release signed by this repository's release workflow, and only ever writes the pack's own files.
@@ -78,6 +79,61 @@ module RebornHook
       owner.prepend(mod) unless owner.ancestors.include?(mod)
     end
   end
+end
+
+# The pack's Pokégear buttons. A mod adds one with RebornPokegear.add; the core owns the hooks on the game's Pokégear
+# (Scripts/Pokegear.rb, replaced by AllGen's patch/Mods/RebornPokegear.rb), so every button goes in one way and a
+# full Pokégear still fits: the game spaces its buttons for at most eight.
+module RebornPokegear
+  BUTTON_HEIGHT = 52   # one half of Graphics/Pictures/Pokegear/pokegearButton
+  MOST_BUTTONS = 8     # the game's own spacing still fits this many on screen
+  STEP = 44            # AllGen's gap between buttons, never widened
+
+  @apps ||= {}       # tag => [label, shown, open], in load order; a mod loaded again replaces its own
+  @count = 0         # buttons on the Pokégear being opened
+
+  class << self
+    attr_accessor :count
+
+    # `shown` says whether the button appears now; `open` gets the button's index (to come back to it).
+    def add(tag, label, shown:, open:)
+      @apps[tag] = [label, shown, open]
+    end
+
+    def shown
+      @apps.values.select { |_, shown, _| shown.call }
+    end
+
+    # The y of button `index`: the game's own, unless there are more buttons than its spacing fits.
+    def fit_y(index, y)
+      return y if @count <= MOST_BUTTONS
+      room = Graphics.height - BUTTON_HEIGHT
+      step = [room / (@count - 1), STEP].min
+      (room - step * (@count - 1)) / 2 + index * step
+    end
+  end
+end
+
+RebornHook.around('Scene_Pokegear', :setup, :pokegear) do |game|
+  game.call
+  @reborn_pokegear = {}
+  RebornPokegear.shown.each do |label, _, open|
+    @reborn_pokegear[@buttons.length] = open
+    @buttons << _INTL(label)
+  end
+  RebornPokegear.count = @buttons.length
+end
+
+RebornHook.around('Scene_Pokegear', :checkChoice, :pokegear) do |game|
+  index = @sprites["command_window"].index
+  open = @reborn_pokegear && @reborn_pokegear[index]
+  next game.call unless open
+  pbPlayDecisionSE()
+  open.call(index)
+end
+
+RebornHook.around('PokegearButton', :initialize, :pokegear) do |game, x, y, name = "", index = 0, *rest|
+  game.call(x, RebornPokegear.fit_y(index, y), name, index, *rest)
 end
 
 module RebornTools

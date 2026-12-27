@@ -4,6 +4,7 @@ Small quality-of-life mods for Pokémon Reborn (Episode 19.5, with or without Al
 
 | Mod | What it does | File |
 |---|---|---|
+| Area Encounters | An **Encounters** button in the Pokégear that lists every wild Pokémon you can meet from the spot you're standing on, with its icon, level range and chance: walking or surfing there (each time-of-day table is its own page with its hours, the one in force now marked in gold), fishing when you face water a rod reaches (Old, Good and Super Rod), and the Headbutt tree or Rock Smash rock you face. Left/Right turns the page, Up/Down scrolls a long list. Weather never changes Reborn's wild Pokémon, so there are no weather pages. It only reads the game's tables: nothing about encounters changes. | `zzzz_area_encounters.rb` (icon in `Graphics/Pictures/Pokegear/`) |
 | Pokégear Healer | A **Heal Party** button in the Pokégear while you carry the Remote PC. It refuses wherever the Remote PC would, and needs no Cell Battery. | `zzzz_pokegear_healer.rb` (icon in `Graphics/Pictures/Pokegear/`) |
 | Candy Multiplier | **20x** the free Exp. Candies in the Grand Hall (the battle-for-candies trainers and the Sunkern mascot). Nothing else changes, and nothing happens in Randomized Challenge runs. | `zzzz_candy_multiplier.rb` |
 | Incubator Utilities | **Incubator Tools** at the Day Care Incubator: make 10 to 300 eggs at once (optionally keeping only shinies) and hatch a box or everything without animations. No odds change. | `zzzz_incubator_utilities.rb` |
