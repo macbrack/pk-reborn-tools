@@ -276,4 +276,49 @@ class UnlocksToolTest < Minitest::Test
     assert_equal :ABILITYCAPSULE, game.item('Ability Capsules')
     assert_nil game.item('Glass')
   end
+
+  # A made-up game whose events hand items over: balls, gifts, shops, a Department Store floor and mining spots.
+  class LocateGame < FakeGame
+    EVENTS = {
+      40 => ['Peridot Ward', { 1 => ['Kernel.pbItemBall(:FIRESTONE)'], 2 => ['Kernel.pbReceiveItem(:TM57)'],
+                               3 => ["pbPokemonMart([:POTION,:REPEL,\n:FIRESTONE])"] }],
+      41 => ['Lapis Ward', { 1 => ['Kernel.pbItemBall(:FIRESTONE)', 'Kernel.pbItemBall(:FIRESTONE)'],
+                             2 => ['pbPokemonMart([:POTION])'] }],
+      42 => ['Department Store 3F', { 5 => ['pbPokemonMart([:LEFTOVERS])'] }],
+      43 => ['Tanzan Depths 1F', { 7 => ['pbMiningGame'], 8 => ['pbMiningGame'] }],
+      44 => ['Tanzan Depths B1F', { 2 => ['pbMiningGame'] }],
+      45 => ['Onyx Arcade', { 3 => ["poke=PokeBattle_Pokemon.new(\n:SNOVER,20,trainer)", 'pbAddPokemon(poke)',
+                                    'poke=PokeBattle_Pokemon.new(:SLUGMA,20,trainer)'],
+                              4 => ['poke=PokeBattle_Pokemon.new(:SNOVER,5,trainer)'] }]
+    }.freeze
+    def maps; EVENTS.to_h { |id, (_, events)| [id, events.map { |eid, scripts| [eid, scripts, 1, 2] }] }; end
+    def map_name(id); EVENTS[id][0]; end
+    def names_up(id); [map_name(id)]; end
+  end
+
+  def test_entries_carry_the_map_events_that_stand_for_them
+    b = Unlocks::Builder.new(LocateGame.new, Struct.new(:finds, :shops, :tutors).new([], [], []))
+    entry = ->(kind, key, extra = nil, spots = nil) { Unlocks::Entry.new(1, kind, key, 'X', nil, extra, nil, spots).tap { |e| b.entries << e } }
+    stone = entry.(:item, :FIRESTONE)
+    tm = entry.(:tm, :TM57)
+    shop = entry.(:shop, 'Peridot Mart', [[:POTION, 300], [:REPEL, 350], ['Snover', '600 Coins']])
+    small = entry.(:shop, 'Lapis Mart', [[:POTION, 300], [:LEFTOVERS, 1], [:REPEL, 1], [:TM57, 1], [:AWAKENING, 1]])
+    floor = entry.(:floor, '3F', [:LEFTOVERS])
+    mining = entry.(:mining, 'Tanzan Depths', 5)
+    tutor = entry.(:tutor, :SNORE, nil, [[9, 9]])
+    prizes = entry.(:shop, 'Onyx Arcade Pokemon', [['Snover', '600 Coins'], ['Slugma', '1000 Coins'], ['Mantyke', '1800 Coins']])
+    potions = entry.(:shop, 'Lapis Potions', [[:POTION, 300]]).tap { |e| e.place = 'Lapis Ward' }
+    nowhere = entry.(:item, :ROOMSERVICE)
+    b.send(:locate)
+    assert_equal [[40, 1], [41, 1], [40, 3]], stone.spots   # each ball once, and the shop that sells it
+    assert_equal [[40, 2]], tm.spots
+    assert_equal [[40, 3]], shop.spots                      # the shop whose stock matches best
+    assert_equal [], small.spots                            # no shop has half its goods
+    assert_equal [[42, 5]], floor.spots
+    assert_equal [[43, 7], [43, 8], [44, 2]], mining.spots
+    assert_equal [[9, 9]], tutor.spots                      # already known: kept
+    assert_equal [], nowhere.spots
+    assert_equal [[45, 3]], prizes.spots                    # no mart sells Pokémon: the counter that hands most over
+    assert_equal [[41, 2]], potions.spots                   # both marts sell Potions: the one at the shop's place
+  end
 end
