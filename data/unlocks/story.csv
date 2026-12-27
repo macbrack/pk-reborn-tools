@@ -1,0 +1,36 @@
+Episode,Kind,Id,Name
+1,switch,30,Intro Done
+1,switch,31,Victoria Met
+1,switch,32,Hall Gate Open
+1,switch,28,Lab: Choosing Pkmn
+1,switch,33,Victoria Battle 1
+1,switch,36,Randy
+1,switch,37,Save ZigPachi
+1,switch,46,Fern1
+1,switch,47,Julia Before Gym
+1,switch,48,Kaboom
+1,switch,49,Enter Factory
+1,switch,50,Get Fern
+1,switch,55,Got Explosives
+1,switch,58,AE done
+1,switch,59,Meteor Retreat
+1,switch,61,Gym Open
+1,switch,62,First Badge
+2,variable,56,E2 Story
+3,variable,77,E3 Story
+4,variable,92,E4 Story
+5,variable,104,E5 Story
+6,variable,107,E6 Story
+7,variable,118,E7 Story
+8,variable,123,E8 Story
+9,variable,149,E9 Story
+10,variable,150,E10 Story
+11,variable,159,E11 Story
+12,variable,173,E12 Story
+13,variable,184,E13 Story
+14,variable,193,E14 Story
+15,variable,276,E15 Story
+16,variable,339,E16 Story
+17,variable,381,E17 Story (finally)
+18,variable,391,E18 Story
+19,variable,475,E19 Story?!!
