@@ -18,7 +18,7 @@ class Encounters
   def isGrass?; grass; end
   def isEncounterPossibleHere?; possible; end
 end
-Event = Struct.new(:name, :list)
+Event = Struct.new(:name, :list, :x, :y)
 class Player
   attr_accessor :facing
   def x; 5; end
@@ -28,6 +28,11 @@ class Player
 end
 class GameMap
   attr_accessor :passable
+  attr_writer :tags, :events
+  def tags; @tags ||= {}; end           # [x, y] => terrain tag; 0 elsewhere
+  def events; @events ||= {}; end
+  def valid?(x, y); x >= 0 && y >= 0 && x < 40 && y < 40; end
+  def terrain_tag(x, y); tags[[x, y]] || 0; end
   def map_id; 7; end
   def passable?(*); passable; end
 end
@@ -42,6 +47,9 @@ $facing_tag = 0
 module Kernel; def self.pbFacingTerrainTag(*); $facing_tag; end; end
 def pbIsWaterTag?(tag); tag == WATER; end
 def pbIsGrimeTag?(_); false; end
+GRASS_TAG = 2
+def pbIsGrassTag?(tag); tag == GRASS_TAG; end
+def pbIsPassableWaterTag?(tag); tag == WATER; end
 def pbGetTimeNow; $now; end
 
 class Scene_Pokegear
@@ -108,7 +116,7 @@ class AreaEncountersTest < Minitest::Test
   def test_a_time_table_that_covers_every_hour_is_one_page_without_hours
     $now = Time.local(2026, 12, 27, 22)
     grass(LandDay: GRASS, LandNight: GRASS)
-    assert_equal [["Walking: Day", "6:00-20:00"], ["Walking: Night (now)", "20:00-6:00"]], pages.map { |p| [p.title, p.note] }
+    assert_equal [["Walking: Night (now)", "20:00-6:00"], ["Walking: Day", "6:00-20:00"]], pages.map { |p| [p.title, p.note] }
   end
 
   # Every method the map has gets a page; `now` says whether it applies from here.
@@ -139,9 +147,9 @@ class AreaEncountersTest < Minitest::Test
     @map.Cave = { ZUBAT: [[100, 10, 12]] }
     @map.Water = { TENTACOOL: [[100, 20, 30]] }
     $PokemonEncounters.cave = true
-    assert_equal [["Surfing", false], ["Cave (now)", true]], pages.map { |p| [p.title, p.now] }
-    $PokemonGlobal.surfing = true
-    assert_equal [["Surfing (now)", true], ["Cave", false]], pages.map { |p| [p.title, p.now] }
+    assert_equal [["Cave (now)", true], ["Surfing", false]], pages.map { |p| [p.title, p.now] }
+    $PokemonGlobal.surfing = true   # surfing in a cave: every step off the water would count, so the cave is nearby
+    assert_equal [["Surfing (now)", true], ["Cave (nearby)", false]], pages.map { |p| [p.title, p.now] }
   end
 
   def test_rods_show_always_and_are_marked_when_facing_water_a_rod_could_reach
@@ -164,10 +172,48 @@ class AreaEncountersTest < Minitest::Test
     $game_player.facing = Event.new("HeadbuttTree", [1, 2])
     assert_equal [["Headbutt (now)", true], ["Rock Smash", false]], pages.map { |p| [p.title, p.now] }
     $game_player.facing = Event.new("Rock", [1, 2])
-    assert_equal [false, true], pages.map(&:now)
-    assert_equal "1 in 4 rocks hides one", pages.last.note
+    assert_equal [["Rock Smash (now)", true], ["Headbutt", false]], pages.map { |p| [p.title, p.now] }
+    assert_equal "1 in 4 rocks hides one", pages.first.note
     $game_player.facing = Event.new("Rock", [1])   # an emptied event
     assert_equal [false, false], pages.map(&:now)
+  end
+
+  # What's on screen around the player and not under or in front of them: the next pages after the current ones.
+  def test_nearby_pages_follow_the_current_ones_for_what_is_on_screen
+    grass(LandMorning: GRASS, LandNight: GRASS)
+    @map.Water = { TENTACOOL: [[100, 20, 30]] }
+    @map.OldRod = { MAGIKARP: [[100, 5, 10]] }
+    @map.Headbutt = { PINECO: [[100, 10, 10]] }
+    @map.RockSmash = { GEODUDE: [[100, 10, 10]] }
+    $PokemonEncounters.grass = false   # on a path
+    names = -> { pages.map(&:title) }
+    assert_equal ["Walking: Morning", "Walking: Night", "Surfing", "Old Rod", "Headbutt", "Rock Smash"], names.call
+    $game_map.tags[[13, 11]] = WATER     # 8 across and 6 down: the corner of the screen
+    $game_map.tags[[6, 5]] = GRASS_TAG
+    $game_map.events[1] = Event.new("Rock", [1, 2], 5, 0)
+    $game_map.events[2] = Event.new("HeadbuttTree", [1, 2], 14, 5)   # 9 across: off screen
+    assert_equal ["Walking: Morning (nearby)", "Surfing (nearby)", "Old Rod (nearby)", "Rock Smash (nearby)",
+                  "Walking: Night", "Headbutt"], names.call
+    $game_map.events[1] = Event.new("Rock", [1], 5, 0)   # already smashed
+    $game_map.tags.delete([13, 11])
+    assert_equal ["Walking: Morning (nearby)", "Walking: Night", "Surfing", "Old Rod", "Headbutt", "Rock Smash"],
+                 names.call
+  end
+
+  # Grass in view on a cave map draws cave encounters (pbEncounterType checks the cave first), and with wild
+  # battles off no step starts one: neither makes walking, surfing or the cave nearby. Rods still work.
+  def test_steps_are_not_nearby_where_they_would_not_draw_that_table
+    grass(Land: GRASS)
+    @map.Water = { TENTACOOL: [[100, 20, 30]] }
+    @map.OldRod = { MAGIKARP: [[100, 5, 10]] }
+    $PokemonEncounters.possible = false
+    $game_map.tags[[6, 5]] = GRASS_TAG
+    $game_map.tags[[7, 5]] = WATER
+    $PokemonEncounters.cave = true
+    assert_equal ["Surfing (nearby)", "Old Rod (nearby)", "Walking"], pages.map(&:title)
+    $PokemonEncounters.cave = false
+    $game_switches[:WildBattles] = true
+    assert_equal ["Old Rod (nearby)", "Walking", "Surfing"], pages.map(&:title)
   end
 
   def test_nothing_on_a_map_without_data

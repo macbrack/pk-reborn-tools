@@ -1,7 +1,9 @@
 # Area Encounters: an "Encounters" button in the Reborn Pokégear that lists, with icons, every wild Pokémon of the
 # map the player is on, by method: walking (each time-of-day table its own page), surfing, cave, each rod, Headbutt and
-# Rock Smash. Every method the map has gets a page, and the ones that apply from the spot the player stands on right
-# now (the hour, the water or tree they face) are marked. Nothing about encounters changes.
+# Rock Smash. Every method the map has gets a page. The ones that apply from the spot the player stands on right now
+# (the hour, the water or tree they face) come first, marked "now"; then the ones within reach on screen around them
+# (grass, water, a Headbutt tree or Rock Smash rock in view), marked "nearby"; then the rest of the map. Nothing about
+# encounters changes.
 # With a draft in force through the draft connector, each icon carries the connector's mark: a gold check on a drafted
 # species, a red X on an undrafted one (or only one of them, or none, by the player's Draft Checks choice in Options).
 #
@@ -17,8 +19,11 @@ module AreaEncounters
   RODS = [[:OldRod, "Old Rod"], [:GoodRod, "Good Rod"], [:SuperRod, "Super Rod"]].freeze
   TIMES = { LandMorning: "Morning", LandDay: "Day", LandNight: "Night" }.freeze
 
-  # One list on the screen. `now` marks the walking table in force at this hour.
-  Page = Struct.new(:title, :note, :now, :entries)
+  NEARBY = [8, 6]   # tiles across and down from the player that count as nearby: about the 512x384 screen
+
+  # One list on the screen. `now`: it applies from this spot right now. `near`: what it needs (`kind`, a key of
+  # surroundings) is on screen around the player.
+  Page = Struct.new(:title, :note, :now, :entries, :kind, :near)
   # One species in a table: its form (for the icon), its level range and its chance in percent (a Float).
   Entry = Struct.new(:species, :form, :min, :max, :chance)
 
@@ -40,15 +45,54 @@ module AreaEncounters
   class << self
     # Every page for this map, whether or not it applies from the spot the player stands on: walking (a page per
     # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them.
-    # `now` marks the ones that apply right now. Empty where the map has nothing.
+    # The ones that apply right now come first, then the nearby ones, then the rest. Empty where the map has nothing.
     def pages
       map = $cache.mapdata[$game_map.map_id]
       return [] unless map
       now = pbGetTimeNow
       here = step_type(map, now)
       list = (walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now)).compact
-      list.each { |p| p.title = "#{p.title} (now)" if p.now && list.size > 1 }
-      list
+      around = surroundings
+      list.each do |p|
+        p.near = !p.now && !!around[p.kind]
+        p.title = "#{p.title} (#{p.now ? 'now' : 'nearby'})" if (p.now || p.near) && list.size > 1
+      end
+      list.each_with_index.sort_by { |p, i| [p.now ? 0 : p.near ? 1 : 2, i] }.map(&:first)
+    end
+
+    # What is on screen around the player (NEARBY): :grass, :water (water to surf), :fishing (water or Grime a rod
+    # could fish), :headbutt and :rock (a Headbutt tree or Rock Smash rock not yet used), and :cave on a cave map,
+    # where every step counts. The same tile and event tests as the walking, rod and field move checks. Steps follow
+    # pbEncounterType: on a cave map grass draws the cave table, and with wild battles off no step draws at all.
+    def surroundings
+      found = scan
+      cave = $PokemonEncounters.isCave?
+      found[:grass] = false if cave
+      found[:cave] = cave
+      %i[grass water cave].each { |kind| found[kind] = false } if $game_switches[:WildBattles]
+      found
+    end
+
+    def scan
+      px = $game_player.x
+      py = $game_player.y
+      found = {}
+      (px - NEARBY[0]..px + NEARBY[0]).each do |x|
+        (py - NEARBY[1]..py + NEARBY[1]).each do |y|
+          next unless $game_map.valid?(x, y)
+          tag = $game_map.terrain_tag(x, y)
+          found[:grass] = true if pbIsGrassTag?(tag)
+          found[:water] = true if pbIsPassableWaterTag?(tag)
+          found[:fishing] = true if pbIsWaterTag?(tag) || pbIsGrimeTag?(tag)
+        end
+      end
+      $game_map.events.each_value do |event|
+        next unless (event.x - px).abs <= NEARBY[0] && (event.y - py).abs <= NEARBY[1]
+        next unless event.list && event.list.length > 1
+        found[:headbutt] = true if event.name == "HeadbuttTree"
+        found[:rock] = true if event.name == "Rock"
+      end
+      found
     end
 
     # The table a step from this spot draws from at `time`, as pbEncounterType picks it, or nil when no step here
@@ -79,13 +123,14 @@ module AreaEncounters
         label = TIMES[type] || (hours.size == 1 ? nil : "Other times")
         title = label ? "Walking: #{label}" : "Walking"
         time = type == here ? now : at_hour(now, list.first)
-        page(map, type, title, hours.size == 1 ? nil : spans(list), time, now: type == here)
+        kind = :grass if type == land_type(map, now)   # grass nearby only counts for the table in force
+        page(map, type, title, hours.size == 1 ? nil : spans(list), time, now: type == here, kind: kind)
       end
     end
 
     def stepping_pages(map, now, here)
-      [[:Water, "Surfing"], [:Cave, "Cave"]].map do |type, title|
-        page(map, type, title, nil, now, now: type == here) if steps?(map, type)
+      [[:Water, "Surfing", :water], [:Cave, "Cave", :cave]].map do |type, title, kind|
+        page(map, type, title, nil, now, now: type == here, kind: kind) if steps?(map, type)
       end
     end
 
@@ -93,10 +138,13 @@ module AreaEncounters
       fish = fishing?
       event = $game_player.pbFacingEvent
       live = event && event.list && event.list.length > 1
-      found = RODS.map { |type, name| page(map, type, name, "Fished from the water's edge", now, now: fish) }
-      found << page(map, :Headbutt, "Headbutt", "Shake a tree", now, now: !!(live && event.name == "HeadbuttTree"))
+      found = RODS.map do |type, name|
+        page(map, type, name, "Fished from the water's edge", now, now: fish, kind: :fishing)
+      end
+      found << page(map, :Headbutt, "Headbutt", "Shake a tree", now, now: !!(live && event.name == "HeadbuttTree"),
+                    kind: :headbutt)
       found << page(map, :RockSmash, "Rock Smash", "1 in 4 rocks hides one", now,
-                    now: !!(live && event.name == "Rock"))
+                    now: !!(live && event.name == "Rock"), kind: :rock)
     end
 
     # True when a rod would work from here.
@@ -116,10 +164,10 @@ module AreaEncounters
       rate.to_i > 0
     end
 
-    def page(map, type, title, note, time, now: false)
+    def page(map, type, title, note, time, now: false, kind: nil)
       table = map.send(type)
       return nil if table.nil? || table.empty?
-      Page.new(title, note, now, entries(table, time))
+      Page.new(title, note, now, entries(table, time), kind)
     end
 
     # One entry per species: its slots' chances added up and their level ranges joined. Likeliest first. The game
