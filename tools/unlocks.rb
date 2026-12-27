@@ -395,7 +395,7 @@ module Unlocks
       mining
       locate
       one_spelling
-      @quests = [['Main story', story]]
+      @quests = [['Main story', story, false]] + side_quests
       @entries.sort_by! { |e| [e.badges, KINDS.index(e.kind), e.after.to_s, e.place.to_s, e.key.to_s] }
       self
     end
@@ -694,21 +694,57 @@ module Unlocks
     def story
       listed = []
       Unlocks.rows('story.csv').filter_map do |row|
-        kind = row['Kind'].strip.to_sym
-        id = row['Id'].to_i
-        name = @game.flag_name(kind, id)
-        unless name == row['Name']
-          @problems << "story.csv: #{kind} #{id} is #{name.inspect} in the game, not #{row['Name'].inspect}"
-          next
-        end
+        kind, id, fixed = flag_row('story.csv', row)
+        next unless kind
         story_order(kind, id, listed)
         listed << id if kind == :switch
-        fixed = row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i
         found = tracker(kind, id, row['Episode'].to_i, fixed, row['Beyond'].to_s.strip == 'yes')
         note = Unlocks.blank(row['Note'])
         note = nil if found && at(found, row['At'], note)
         found && found << note
       end
+    end
+
+    # Side quests (data/unlocks/quests.csv), each [name, trackers, true] with trackers as the story's, built the same
+    # way from the game's own variable for it: the Guide shows one only while it's under way. A Count quest is a tally
+    # of one-off gifts instead, its tracker marked with a last `true`.
+    def side_quests
+      Unlocks.rows('quests.csv').group_by { |row| row['Quest'] }.filter_map do |name, rows|
+        trackers = rows.filter_map do |row|
+          kind, id, fixed = flag_row('quests.csv', row)
+          next unless kind
+          count = row['Count'].to_s.strip == 'yes'
+          found = count ? tally(kind, id, fixed) : tracker(kind, id, nil, fixed, file: 'quests.csv')
+          found && found << Unlocks.blank(row['Note'])
+          count && found ? found << true : found
+        end
+        [name, trackers, true] unless trackers.empty?
+      end
+    end
+
+    # A tracker row's [kind, id, done value or nil], or nil (a problem) when the game names that flag otherwise.
+    def flag_row(file, row)
+      kind = row['Kind'].strip.to_sym
+      id = row['Id'].to_i
+      name = @game.flag_name(kind, id)
+      unless name == row['Name']
+        @problems << "#{file}: #{kind} #{id} is #{name.inspect} in the game, not #{row['Name'].inspect}"
+        return nil
+      end
+      [kind, id, row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i]
+    end
+
+    # A tally (the Department Store stickers): every event that adds one, in one step whose arrow skips those that
+    # have given theirs (the needle names the variable the giving command changes); done at the highest count the game
+    # tests for.
+    def tally(kind, id, fixed)
+      adds = @game.setters.select { |s| s.kind == kind && s.id == id && s.adds && story_map?(s.map) && !@game.region?(s.map) }
+      if adds.empty?
+        @problems << "quests.csv: nothing in the game adds to #{kind} #{id}"
+        return nil
+      end
+      done = fixed || @game.tested(id).max
+      [kind, id, nil, done, [[0, 'Talk to whoever still has one to give.', nil, nil, spots(adds), false, needle(kind, id)]]]
     end
 
     # `At` ("357:2 357:37") puts a switch's step on other events, saying the note: where the player goes when what
@@ -747,18 +783,18 @@ module Unlocks
     # `fixed`: the value that ends it when that isn't the highest the game sets (the Elite Four's 25; 999 marks a
     # rematch); with `beyond`, the game goes past it first and the steps go on above it (Episode 16's volunteer
     # errand runs at 50 and up before the battle sets 48).
-    def tracker(kind, id, episode, fixed = nil, beyond = false)
+    def tracker(kind, id, episode, fixed = nil, beyond = false, file: 'story.csv')
       all = @game.setters.select { |s| s.kind == kind && s.id == id && story_map?(s.map) }
       sets = all.reject { |s| s.adds || !s.value.positive? }
       adds = all.select(&:adds)
       title, headings = @walk.episodes[episode]
       if sets.empty?
-        @problems << "story.csv: nothing in the game sets #{kind} #{id}"
+        @problems << "#{file}: nothing in the game sets #{kind} #{id}"
         return nil
       end
       values = sets.map(&:value).uniq.sort
       top = adds_reach(id, values.max, adds)
-      @problems << "story.csv: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
+      @problems << "#{file}: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
       done = fixed || top
       steps = []
       (beyond ? (0..top) : (0...done)).each do |value|
@@ -839,7 +875,20 @@ module Unlocks
              else "Head to #{place}."
              end
       near = rank.call(best) == 3 || (rank.call(best) == 1 && best.hidden)
-      [text, place, heading(headings, place), picks.map { |s| [s.map, s.event] }.uniq, near]
+      step = [text, place, heading(headings, place), spots(picks), near]
+      count_up ? step << needle(best.kind, best.id) : step
+    end
+
+    # Each setter's [map, event], with `true` after it for something to search for: nothing to see, used with the
+    # action button (the arrow leads to its area only). A scene that starts as the player walks in stays exact.
+    def spots(setters)
+      setters.map { |s| s.hidden && s.trigger.zero? ? [s.map, s.event, true] : [s.map, s.event] }.uniq
+    end
+
+    # How the arrow names a page that changes the variable, so it skips an event that has done its part (one of several
+    # people to talk to, a sticker given). A switch needs none: its step ends when it turns on.
+    def needle(kind, id)
+      kind == :variable ? "$game_variables[#{id}]" : nil
     end
 
     # The walkthrough's heading for a place in its episode: the one named for it, else the only one that holds its
@@ -1255,8 +1304,8 @@ module Unlocks
       #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
       #
       # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
-      # quests: [name, trackers], a tracker [kind, id, episode, done value, steps, note], a step [from value, what to
-      # do, place, walkthrough heading, spots, near].
+      # quests: [name, trackers, side quest?], a tracker [kind, id, episode, done value, steps, note, tally?], a step
+      # [from value, what to do, place, walkthrough heading, spots, near, arrow needle].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
         entries: [
@@ -1270,11 +1319,11 @@ module Unlocks
   end
 
   def quest_lines(quests)
-    quests.flat_map do |name, trackers|
-      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note|
+    quests.flat_map do |name, trackers, side|
+      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note, tally|
         ["      [#{kind.inspect}, #{id}, #{title.inspect}, #{done}, ["] +
-          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}],"]
-      end + ['    ]],']
+          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}#{', true' if tally}],"]
+      end + ["    ], #{side}],"]
     end
   end
 
@@ -1289,7 +1338,7 @@ module Unlocks
     builder.notes.uniq.each { |n| puts "note: #{n}" }
     builder.problems.uniq.each { |p| puts "PROBLEM: #{p}" }
     counts = builder.entries.group_by(&:kind).transform_values(&:size)
-    puts "unlocks: #{builder.entries.size} entries #{counts}, #{builder.quests.sum { |_, t| t.sum { |x| x[4].size } }} story steps"
+    puts "unlocks: #{builder.entries.size} entries #{counts}, #{builder.quests.sum { |_, t| t.sum { |x| x[4].size } }} quest steps in #{builder.quests.size} quests"
     abort "unlocks: #{builder.problems.uniq.size} problem(s): nothing written" unless builder.problems.empty?
     write(builder.entries, builder.quests, out, walkthrough.license)
     puts "unlocks: wrote #{out}"

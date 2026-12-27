@@ -258,13 +258,15 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [:variable, 56, 'Episode 2', 11], variable.first(4)   # 9 is the last set; two monitors carry it to 11
     assert_equal [
       [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 5]], false],
-      [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6]], true],   # not Big Top's, live at 3
+      [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6, true]], true],   # not Big Top's, live at 3
       [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],
       [4, 'Head to Big Top.', 'Big Top', nil, [[11, 8]], false],                                # 11:7 is blank from 4
       [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false],
-      [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false],   # the count-up
+      [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false,
+       '$game_variables[56]'],   # the count-up: the arrow skips whoever has added theirs
       [8, 'Talk to Ame in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 22]], false],
-      [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30], [11, 31]], true]                 # no grinding heading
+      [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30, true], [11, 31, true]], true,
+       '$game_variables[56]']   # no grinding heading; each monitor, with nothing to see, leads to its area
     ], variable[4]
     assert_empty b.problems
   end
@@ -295,6 +297,30 @@ class UnlocksToolTest < Minitest::Test
     b.problems.clear
     Unlocks.stub(:rows, rows.call([row.call('switch', '31', 'Met'), row.call('variable', '56', 'E2 Story')])) { b.send(:story) }
     assert_equal ['story.csv: switch 31 is turned off again on map 4'], b.problems   # listed, so 56 may follow it
+  end
+
+  # Side quests come from quests.csv in its order, one quest per name, built as the story is but with no episode; a
+  # Count quest is a tally of every event that adds one, with the needle the arrow skips used-up givers by.
+  def test_side_quests_are_built_from_their_own_variables_and_a_tally_counts_gifts
+    b = story_builder
+    rows = [{ 'Quest' => 'Victoria quest', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E2 Story', 'Note' => 'Keep going.' },
+            { 'Quest' => 'Stickers', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'E2 Story', 'Done' => '4',
+              'Count' => 'yes', 'Note' => ' ' }]
+    quests = Unlocks.stub(:rows, ->(file) { file == 'quests.csv' ? rows : [] }) { b.send(:side_quests) }
+    assert_equal ['Victoria quest', 'Stickers'], quests.map(&:first)
+    assert quests.all? { |_, _, side| side }
+    (kind, id, title, done, steps, note), = quests[0][1]
+    assert_equal [:variable, 56, nil, 11, 'Keep going.'], [kind, id, title, done, note]
+    assert_equal [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', nil, [[2, 5]], false], steps.first   # no heading
+    assert_equal [[:variable, 56, nil, 4,
+                   [[0, 'Talk to whoever still has one to give.', nil, nil, [[2, 20], [4, 21], [11, 30, true], [11, 31, true]], false,
+                     '$game_variables[56]']], nil, true]], quests[1][1]
+    assert_empty b.problems
+    rows = [{ 'Quest' => 'Wrong', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'Police Quest' },
+            { 'Quest' => 'Nothing', 'Kind' => 'switch', 'Id' => '30', 'Name' => 'Intro Done', 'Count' => 'yes' }]
+    assert_empty(Unlocks.stub(:rows, ->(file) { file == 'quests.csv' ? rows : [] }) { b.send(:side_quests) })
+    assert_equal ['quests.csv: variable 56 is "E2 Story" in the game, not "Police Quest"',
+                  'quests.csv: nothing in the game adds to switch 30'], b.problems
   end
 
   # A step put on other events (a scene the player can't walk to) says the row's note there.

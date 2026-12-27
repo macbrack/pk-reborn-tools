@@ -355,6 +355,57 @@ class GuideArrowTest < Minitest::Test
     assert_equal [1, 1, 2], tiles(result).last
   end
 
+  # A needle can name a variable a page changes (Control Variables), so a giver that has handed its gift over (the
+  # Department Store stickers' tally) is skipped for the next one.
+  def test_a_variable_needle_skips_a_giver_that_has_given
+    giver = ->(id, x) { event(id, x, 0, page([cmd(122, 0, 175, 175, 1, 0, 1)], graphic: "trainer"), page([], graphic: "trainer", switch: id)) }
+    map(1, ['.........', '.........'], giver.call(1, 2), giver.call(2, 8))
+    stand(1, 0, 0)
+    assert_equal 1, steps(find([[1, 1], [1, 2]], needle: "$game_variables[175]"))
+    $game_switches[1] = true   # the near one has given its sticker
+    assert_equal 9, steps(find([[1, 1], [1, 2]], needle: "$game_variables[175]"))   # around the near one, which still stands there
+    $game_switches[2] = true
+    assert_equal :gone, find([[1, 1], [1, 2]], needle: "$game_variables[175]")[0]
+  end
+
+  # A gift handed over once inside "switch X is off", which then turns X on, on a page that stays (Spinel Town's
+  # Chansey sticker), or inside the event's own self switch (the Department Store elevator): used up once given.
+  def test_a_gift_given_once_in_a_branch_on_a_page_that_stays_is_used_up
+    once = lambda do |id, x, branch, mark|
+      event(id, x, 0, page([cmd(111, 0, *branch), cmd(122, 1, 175, 175, 1, 0, 1), mark, cmd(0, 1), cmd(412, 0),
+                            cmd(101, 0, "Hello again.")], graphic: "trainer"))
+    end
+    map(1, ['.........', '.........'], once.call(1, 2, [0, 92, 1], cmd(121, 1, 92, 92, 0)),
+        once.call(2, 8, [2, 'A', 1], cmd(123, 1, 'A', 0)))
+    stand(1, 0, 0)
+    spots = [[1, 1], [1, 2]]
+    assert_equal 1, steps(find(spots, needle: "$game_variables[175]"))
+    $game_switches[92] = true   # the near one has given
+    assert_equal 9, steps(find(spots, needle: "$game_variables[175]"))
+    $game_self_switches[[1, 2, 'A']] = true
+    assert_equal :gone, find(spots, needle: "$game_variables[175]")[0]
+  end
+
+  # Any other branch never hides a gift: what it tests may change before it's reached (a choice, a Pokémon picked, a
+  # battle won) or wants something the player can still get (Blast Powder for a rock mined once).
+  def test_other_branches_never_hide_a_gift
+    mint = [cmd(101, 0, "Your favourite Nature? \\ch[62,-1,Hardy ,Adamant ]"), cmd(111, 0, 1, 62, 0, 1, 0),
+            cmd(111, 1, 12, "Kernel.pbReceiveItem(:ADAMANTMINT)"), cmd(412, 1), cmd(123, 1, 'A', 0), cmd(412, 0)]
+    trade = [cmd(355, 0, "pbChoosePokemon(1,2)"), cmd(111, 0, 1, 1, 0, -1, 0), cmd(101, 1, "Oh well"), cmd(411, 0),
+             cmd(355, 1, "pbStartTrade($game_variables[1],:MUNNA,'a','b')"), cmd(412, 0)]
+    battle = [cmd(111, 0, 1, 117, 0, 1, 0), cmd(123, 1, 'A', 0), cmd(412, 0),
+              cmd(111, 0, 2, 'A', 0), cmd(122, 1, 586, 586, 1, 0, 1), cmd(412, 0)]
+    rock = [cmd(111, 0, 12, "$PokemonBag.pbQuantity(:BLASTPOWDER)>0"), cmd(355, 1, "pbMiningGame"), cmd(123, 1, 'B', 0),
+            cmd(412, 0)]
+    [[mint, ":ADAMANTMINT"], [trade, "pbStartTrade"], [battle, "$game_variables[586]"], [rock, "pbMiningGame"]].each do |list, needle|
+      map(1, ['.....'], event(1, 4, 0, page(list, graphic: "trainer"), page([], self_switch: 'B')))
+      stand(1, 0, 0)
+      $game_variables[62] = -1
+      $game_variables[1] = -1
+      assert_equal 3, steps(find([[1, 1]], needle: needle)), needle
+    end
+  end
+
   # ---- field moves ----
 
   def test_water_needs_surf_its_badge_and_a_pokemon_that_knows_it
@@ -428,6 +479,7 @@ class GuideArrowTest < Minitest::Test
     map(1, ['.' * 30], ball(1, 29, 0))
     stand(1, 0, 0)
     assert_equal 19, steps(find([[1, 1]], near: true))
+    assert_equal 19, steps(find([[1, 1, true]]))   # one spot marked to search for, as a quest's invisible giver
   end
 
   # ---- in game ----

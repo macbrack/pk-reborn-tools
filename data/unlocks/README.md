@@ -49,4 +49,14 @@ Hand-kept fixes, each a row the tool can't work out:
   walk to, with the note as what to do (Episode 15 ends in a scene played on leaving the Big Top). `Done` is set only where a tracker ends on a value below the highest the game
   sets (the Elite Four's 25; 999 marks a rematch); `Beyond` = yes keeps steps above it, for an errand the game runs
   there first (Episode 16's volunteers run at 50 and up before the battle sets 48).
+- `quests.csv`: the side quests the game tracks by a variable of its own, each with the name the Guide shows and the
+  name the game gives the variable (checked like `story.csv`). Steps are read the same way; the Guide shows a side
+  quest only once its variable is above 0 and until it reaches its done value (`Done` overrides the highest the game
+  sets), so nothing is given away. `Count` = yes makes it a tally instead (the Department Store stickers): one step
+  with every event that adds one, the arrow skipping givers past the page that gave theirs, and the line showing how
+  many of the highest count the game tests for. A quest can need more than one row (the police quest's officers,
+  then its Growlithe). Wherever several events each add their part, the step carries a needle so the arrow skips
+  those already done (including a gift given once inside a branch, which leaves its page as it was); an invisible
+  event used with the action button is marked so the arrow leads to its area only. `Note` adds a line. Left out on purpose: KanayaQuest (the Grand Hall's tiers), DexQuest (a Pokédex count),
+  AggronQuest (nothing sets it), REMOVED Stickers, Legendary Tier Tracker, and small story side bits.
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).

@@ -32,7 +32,8 @@ module GuideArrow
   GOT_FRAMES = 120    # how long "got it" stays up
   NEAR = 10           # steps from a hidden target that count as its area
 
-  # A target: the name the top line shows, the [map, event] spots that have it, the text a page that hands it over
+  # A target: the name the top line shows, the [map, event] spots that have it (a third `true` leads only to the area
+  # around that one, for something with nothing to see), the text a page that hands it over
   # holds (so a used-up ball or gift is skipped; nil for one that never runs out, like a shop or a tutor), and the item
   # whose arrival in the bag ends it; `near` leads only to the area around it, for what's meant to be searched for (a
   # hidden item, a quest step); `done`, asked each time an event has run, ends it when true (a quest step moved on).
@@ -306,11 +307,11 @@ module GuideArrow
     # tile within NEAR steps of it (:near).
     def goal_nodes
       goals = {}
-      (@target.spots || []).each do |map_id, event_id|
+      (@target.spots || []).each do |map_id, event_id, near|
         area = area(map_id)
         ev = area && area.events.find { |e| e.id == event_id }
         next unless ev && live?(area, ev)
-        if @target.near || ev.name == "HiddenItem"
+        if @target.near || near || ev.name == "HiddenItem"
           (-NEAR..NEAR).each do |dy|
             span = NEAR - dy.abs
             (-span..span).each do |dx|
@@ -326,7 +327,9 @@ module GuideArrow
     end
 
     # Whether the event still hands the target over: it has a page now, and not one after every page that gives it
-    # (a ball's taken page, a gift's done page).
+    # (a ball's taken page, a gift's done page). On the last page that gives it, not once a one-time gift there is
+    # done: one inside "switch X is off" (or the event's own self switch) whose branch turns X on, leaving the page as
+    # it was (Spinel Town's Chansey sticker, the Department Store elevator).
     def live?(area, ev)
       return false unless ev.list
       return true unless @target.needle
@@ -334,15 +337,47 @@ module GuideArrow
       giving = pages.each_index.select { |i| page_text(pages[i]).include?(@target.needle) }
       return true if giving.empty?
       now = live_page(area.id, ev)
-      now ? now <= giving.max : false
+      return false unless now && now <= giving.max
+      now < giving.max || gives_now?(area, ev, pages[now].list)
     end
 
+    # Whether a command holding the needle can still run on the page: every command counts but those inside a
+    # one-time branch that has run. Any other branch counts as open (a choice, a battle or the page itself may change
+    # what it tests before it's reached).
+    def gives_now?(area, ev, list)
+      closed = []   # the indents of one-time branches already used
+      list.each_with_index do |c, index|
+        closed.reject! { |indent| indent >= c.indent }
+        next unless closed.empty?
+        return true if command_text(c).to_s.include?(@target.needle)
+        closed << c.indent if c.code == 111 && used_once?(area, ev, list, index)
+      end
+      false
+    end
+
+    # A branch on a switch or the event's own self switch being off, whose body turns it on, once it's on.
+    def used_once?(area, ev, list, index)
+      kind, id, off = list[index].parameters
+      return false unless off == 1 && [0, 2].include?(kind)
+      body = list[(index + 1)..].take_while { |c| c.indent > list[index].indent }
+      if kind == 0
+        $game_switches[id] && body.any? { |c| c.code == 121 && c.parameters[2] == 0 && (c.parameters[0]..c.parameters[1]).include?(id) }
+      else
+        $game_self_switches[[area.id, ev.id, id]] == true && body.any? { |c| c.code == 123 && c.parameters == [id, 0] }
+      end
+    end
+
+    # A page's scripts, with each Control Variables command written as the script it equals, so a needle can name a
+    # variable a page changes ("$game_variables[175]": a Department Store sticker's giver).
     def page_text(page)
-      page.list.filter_map do |c|
-        if c.code == 355 || c.code == 655 then c.parameters[0].to_s
-        elsif c.code == 111 && c.parameters[0] == 12 then c.parameters[1].to_s
-        end
-      end.join("\n")
+      page.list.filter_map { |c| command_text(c) }.join("\n")
+    end
+
+    def command_text(c)
+      if c.code == 355 || c.code == 655 then c.parameters[0].to_s
+      elsif c.code == 111 && c.parameters[0] == 12 then c.parameters[1].to_s
+      elsif c.code == 122 then (c.parameters[0]..c.parameters[1]).map { |v| "$game_variables[#{v}]" }.join("\n")
+      end
     end
 
     # Each move from a tile: its node, its cost in steps and the way it leaves.

@@ -377,7 +377,7 @@ class BadgeUnlocksTest < Minitest::Test
     row = story_line(switches: { 30 => true, 62 => true }, variables: { 56 => 7 })
     assert_equal ["Main story: Obsidia Slums", ["Head to Obsidia Slums.", "Episode 2: Reap", "Walkthrough: Obsidia Slums B1F"]],
                  [row.text, row.detail]
-    assert_equal({ name: "Head to Obsidia Slums.", spots: [[95, 28]], near: true }, row.way.except(:done))
+    assert_equal({ name: "Head to Obsidia Slums.", spots: [[95, 28]], needle: nil, near: true }, row.way.except(:done))
     refute row.way[:done].call   # the arrow it starts ends once the story moves past this step
     $game_variables[56] = 12
     assert row.way[:done].call
@@ -385,6 +385,67 @@ class BadgeUnlocksTest < Minitest::Test
     done = story_line(variables: { 56 => 22 })
     assert_equal ["Main story: done", nil], [done.text, done.way]
     assert_equal "Main story: Peridot Gym", story_line(switches: { 30 => true }, variables: { 56 => "odd" }).text   # not a number: 0
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  SIDE = STORY.sub("    ]]\n  ]\n", <<~QUESTS)
+    ]],
+    ["Police quest", [
+      [:variable, 78, nil, 5, [
+        [0, "Talk to Officer in Police Station.", "Police Station", nil, [[50, 1]], false],
+        [1, "Search around Jasper Ward.", "Jasper Ward", nil, [[60, 2]], true]], "Ask around."]
+    ], true],
+    ["Department Store stickers", [
+      [:variable, 175, nil, 11, [
+        [0, "Talk to whoever still has one to give.", nil, nil, [[294, 25], [23, 13]], false, "$game_variables[175]"]],
+       "Each opens a floor.", true]
+    ], true]
+  ]
+  QUESTS
+
+  # A side quest shows only while it's under way: not before it starts (so nothing is given away) and not once done.
+  # A tally counts instead of naming a place, and its arrow skips givers by the needle.
+  def test_side_quests_show_only_while_under_way_and_a_tally_counts
+    rows = lambda do |variables|
+      story_line(variables: variables, data: SIDE)
+      BadgeUnlocks.quest_rows
+    end
+    assert_equal ["Main story: Lower Peridot Ward"], rows.call({}).map(&:text)
+    police, stickers = rows.call(78 => 2, 175 => 3).drop(1)
+    assert_equal ["Police quest: Jasper Ward", ["Search around Jasper Ward.", "Ask around."]], [police.text, police.detail]
+    assert_equal({ name: "Search around Jasper Ward.", spots: [[60, 2]], needle: nil, near: true }, police.way.except(:done))
+    assert_equal ["Department Store stickers: 3 of 11", ["Talk to whoever still has one to give.", "Each opens a floor."]],
+                 [stickers.text, stickers.detail]
+    assert_equal({ name: "Department Store stickers", spots: [[294, 25], [23, 13]], needle: "$game_variables[175]", near: false },
+                 stickers.way.except(:done))
+    refute stickers.way[:done].call   # another sticker keeps the arrow going to the next giver
+    $game_variables[175] = 4
+    refute stickers.way[:done].call
+    $game_variables[175] = 11
+    assert stickers.way[:done].call   # the last one ends it
+    assert_equal ["Main story: Lower Peridot Ward"], rows.call(78 => 5, 175 => 11).map(&:text)
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
+  # The shipped side quests: none shows on a fresh save; one started shows its step until it's done.
+  def test_the_shipped_side_quests_follow_real_save_values
+    real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
+    lines = lambda do |variables|
+      story_line(variables: variables, data: real)
+      BadgeUnlocks.quest_rows.drop(1).map(&:text)
+    end
+    assert_empty lines.call({})
+    assert_equal ["Police quest: Jasper Ward"], lines.call(78 => 1)
+    assert_equal ["Police quest: Beryl Library"], lines.call(78 => 5)   # the officers found, the Growlithe still to find
+    assert_equal ["Police quest: Jasper Ward"], lines.call(78 => 2, 82 => 3)   # the Growlithe found early: officers first
+    assert_equal ["Department Store stickers: 3 of 11"], lines.call(175 => 3)
+    assert_equal ["Cresselia quest: New World: Vanhanen Castle"], lines.call(562 => 13)
+    assert_empty lines.call(562 => 14)   # done
+    sides = BadgeUnlocks.data[:quests].select { |_, _, side| side }
+    assert_operator sides.size, :>=, 30
+    sides.each { |name, trackers| trackers.each { |t| refute_empty t[4], name } }
   ensure
     $game_switches = $game_variables = nil
   end
