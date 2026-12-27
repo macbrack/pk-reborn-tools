@@ -375,7 +375,12 @@ class BadgeUnlocksTest < Minitest::Test
     assert_equal "Talk to Adrienn, Arc and Victoria.", at.call(all_e1.merge(479 => true), 339 => 1)
     assert_match(/\ATalk to people in several places/, at.call(all_e1.merge(479 => true), 339 => 50))   # the errand
     assert_equal "Talk to Adrienn in Coral Gym (renovated).", at.call(all_e1.merge(479 => true), 339 => 55)
-    refute_match(/Coral Gym/, at.call(all_e1.merge(479 => true), 339 => 48).to_s)   # 48 ends Episode 16
+    after16 = story_line(switches: all_e1.merge(479 => true), variables: { 339 => 48 }, data: File.read(File.join(ROOT, BadgeUnlocks::FILE)))
+    assert_equal ["Head to 2R400 Scrap.", "Take the train from Lower Peridot Ward to the Tourmaline Desert, then head north to the scrapyard."],
+                 after16.detail.first(2)   # 48 ends Episode 16; the desert comes before the castle
+    assert_equal "Head to Charous Hall.", at.call(all_e1.merge(658 => true), 475 => 145)   # the Elite Four after Victory Road
+    assert_equal "Main story: done", story_line(switches: all_e1.merge(1305 => true), variables: { 552 => 0 },
+                                                data: File.read(File.join(ROOT, BadgeUnlocks::FILE))).text   # a rematch
   ensure
     $game_switches = $game_variables = nil
   end

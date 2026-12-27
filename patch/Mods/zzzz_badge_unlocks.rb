@@ -38,7 +38,7 @@ module BadgeUnlocks
                 quests: raw[:quests] || [] }
     end
 
-    # The step a quest's trackers say the save is on, as [episode, step], or nil once it's done. The quest is at its
+    # The step a quest's trackers say the save is on, as [episode, step, note], or nil once it's done. The quest is at its
     # furthest tracker the save has started (a switch on, a variable above 0); when that one is done, at the next one's
     # first step. A tracker is done at its done value, or past it unless it has steps there (an errand the game runs
     # above it first). A step is [from value, what to do, place, walkthrough heading, spots, near].
@@ -52,16 +52,16 @@ module BadgeUnlocks
         value = 0
       end
       steps = tracker[4]
-      [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first]
+      [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first, tracker[5]]
     end
 
     # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there.
     def quest_rows
       data[:quests].map do |name, trackers|
-        episode, step = quest_step(trackers)
+        episode, step, note = quest_step(trackers)
         next Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
         _from, todo, place, heading, spots, near = step
-        detail = [todo, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
+        detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
         Row.new(text: _INTL("{1}: {2}", name, place), detail: detail, next: true,
                 way: { name: todo, spots: spots, near: near })
       end

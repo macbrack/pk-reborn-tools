@@ -683,7 +683,7 @@ module Unlocks
     end
 
     # The main story, as the game tracks it: Episode 1 by switches, each later episode by its own variable
-    # (data/unlocks/story.csv, in play order). Each is [kind, id, episode title, done value, steps], a step
+    # (data/unlocks/story.csv, in play order). Each is [kind, id, episode title, done value, steps, note], a step
     # [from value, what to do, place, walkthrough heading, spots, near]: it is the one to do from its value until the
     # next step's, and the tracker is done at its done value (a switch: once on).
     def story
@@ -698,28 +698,37 @@ module Unlocks
         end
         story_order(kind, id, listed)
         listed << id if kind == :switch
-        tracker(kind, id, row['Episode'].to_i, row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i)
+        fixed = row['Done'].to_s.strip.empty? ? nil : row['Done'].to_i
+        found = tracker(kind, id, row['Episode'].to_i, fixed, row['Beyond'].to_s.strip == 'yes')
+        found && found << Unlocks.blank(row['Note'])
       end
+    end
+
+    # Maps the story can move on in: any not marked removed or unused. A region's root counts here (the post-game
+    # starts on the New World's), though its spare events never list anything.
+    def story_map?(id)
+      @game.maps.key?(id) && !@game.map_name(id).match?(/removed|unused|test/i)
     end
 
     # A switch marks progress only if nothing turns it off again; a variable's first step must not wait on a switch
     # the list hasn't had yet (Episode 6 starts once the fifth badge's switch is on).
     def story_order(kind, id, listed)
       if kind == :switch
-        off = @game.turned_off[id].select { |map| live_maps.key?(map) }.uniq
+        off = @game.turned_off[id].select { |map| story_map?(map) }.uniq
         @problems << "story.csv: switch #{id} is turned off again on map #{off.join(', ')}" unless off.empty?
         return
       end
-      sets = @game.setters.select { |s| s.kind == kind && s.id == id && !s.adds && live_maps.key?(s.map) && s.value.positive? }
+      sets = @game.setters.select { |s| s.kind == kind && s.id == id && !s.adds && story_map?(s.map) && s.value.positive? }
       first = sets.select { |s| s.value == sets.map(&:value).min }
       return unless first.any? && first.all? { |s| s.gates.any? } && first.none? { |s| (s.gates & listed).any? }
       @problems << "story.csv: variable #{id} starts only once switch #{first.flat_map(&:gates).uniq.join(' or ')} is on: list it before"
     end
 
-    # `fixed`: the value that ends the episode when the game goes past it first (Episode 16's volunteer errand runs at
-    # 50 and up before the battle sets 48); the steps then go on above it.
-    def tracker(kind, id, episode, fixed = nil)
-      all = @game.setters.select { |s| s.kind == kind && s.id == id && live_maps.key?(s.map) }
+    # `fixed`: the value that ends it when that isn't the highest the game sets (the Elite Four's 25; 999 marks a
+    # rematch); with `beyond`, the game goes past it first and the steps go on above it (Episode 16's volunteer
+    # errand runs at 50 and up before the battle sets 48).
+    def tracker(kind, id, episode, fixed = nil, beyond = false)
+      all = @game.setters.select { |s| s.kind == kind && s.id == id && story_map?(s.map) }
       sets = all.reject { |s| s.adds || !s.value.positive? }
       adds = all.select(&:adds)
       title, headings = @walk.episodes[episode]
@@ -732,7 +741,7 @@ module Unlocks
       @problems << "story.csv: #{kind} #{id} never reaches its done value #{fixed}" if fixed && !values.include?(fixed)
       done = fixed || top
       steps = []
-      (fixed ? (0..top) : (0...top)).each do |value|
+      (beyond ? (0..top) : (0...done)).each do |value|
         next if value == fixed
         upto = values.find { |v| v > value }
         found = sets.select { |s| s.value == upto }
@@ -791,6 +800,7 @@ module Unlocks
       picks = setters.all?(&:adds) ? setters : setters.select { |s| rank.call(s) == rank.call(best) }
       place = map_label(best.map)
       place = @game.names_up(best.map).find { |n| n.match?(/[A-Za-z]/) } || place unless place.match?(/[A-Za-z]/)   # "???"
+      place = @game.map_name(best.map) if place.end_with?(': ')   # a region's own map
       count_up = picks.all?(&:adds) && picks.map { |s| [s.map, s.event] }.uniq.size > 1
       names = picks.map(&:speaker).uniq
       spread = picks.map { |s| map_label(s.map) }.uniq.size > 1
@@ -1023,8 +1033,8 @@ module Unlocks
       #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
       #
       # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
-      # quests: [name, trackers], a tracker [kind, id, episode, done value, steps], a step [from value, what to do,
-      # place, walkthrough heading, spots, near].
+      # quests: [name, trackers], a tracker [kind, id, episode, done value, steps, note], a step [from value, what to
+      # do, place, walkthrough heading, spots, near].
       {
         badges: #{BADGES.zip(LEADERS).inspect},
         entries: [
@@ -1039,9 +1049,9 @@ module Unlocks
 
   def quest_lines(quests)
     quests.flat_map do |name, trackers|
-      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps|
+      ["    [#{name.inspect}, ["] + trackers.flat_map do |kind, id, title, done, steps, note|
         ["      [#{kind.inspect}, #{id}, #{title.inspect}, #{done}, ["] +
-          steps.map { |step| "        #{step.inspect}," } + ['      ]],']
+          steps.map { |step| "        #{step.inspect}," } + ["      ], #{note.inspect}],"]
       end + ['    ]],']
     end
   end

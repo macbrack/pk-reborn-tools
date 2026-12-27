@@ -36,8 +36,8 @@
 # SOFTWARE.
 #
 # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after, spots].
-# quests: [name, trackers], a tracker [kind, id, episode, done value, steps], a step [from value, what to do,
-# place, walkthrough heading, spots, near].
+# quests: [name, trackers], a tracker [kind, id, episode, done value, steps, note], a step [from value, what to
+# do, place, walkthrough heading, spots, near].
 {
   badges: [["Volt", "Julia"], ["Canopy", "Florinia"], ["Cocoon", "Shelly"], ["Omen", "Shade"], ["Blight", "Aya"], ["Rime", "Serra"], ["Standard", "Noel"], ["Millenium", "Radomus"], ["Eclipse", "Luna"], ["Strike", "Samson"], ["Cinder", "Charlotte"], ["Gravity", "Terra"], ["Suspension", "Ciel"], ["Amaranth", "Adrienn"], ["Alloy", "Titania"], ["Torrent", "Amaria"], ["Geode", "Hardy"], ["Treasure", "Saphira"]],
   entries: [
@@ -1088,46 +1088,46 @@
     ["Main story", [
       [:switch, 30, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 1]], true],
-      ]],
+      ], nil],
       [:switch, 31, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to someone in Opal Ward.", "Opal Ward", nil, [[29, 98]], false],
-      ]],
+      ], nil],
       [:switch, 33, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Grand Hall.", "Grand Hall", nil, [[38, 10]], true],
-      ]],
+      ], nil],
       [:switch, 36, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to someone in Opal Ward.", "Opal Ward", nil, [[29, 222]], false],
-      ]],
+      ], nil],
       [:switch, 37, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Thug in Opal Ward.", "Opal Ward", nil, [[29, 223], [29, 226]], false],
-      ]],
+      ], nil],
       [:switch, 46, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Suited Man in Peridot Ward.", "Peridot Ward", nil, [[57, 143]], false],
-      ]],
+      ], nil],
       [:switch, 47, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 122]], false],
-      ]],
+      ], nil],
       [:switch, 48, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Fern in Peridot Ward.", "Peridot Ward", nil, [[57, 35]], false],
-      ]],
+      ], nil],
       [:switch, 49, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Fern in Peridot Ward.", "Peridot Ward", nil, [[57, 35]], false],
-      ]],
+      ], nil],
       [:switch, 55, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Fern in Mosswater Industrial.", "Mosswater Industrial", nil, [[71, 204]], false],
-      ]],
+      ], nil],
       [:switch, 58, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Mosswater Industrial.", "Mosswater Industrial", nil, [[71, 219]], true],
-      ]],
+      ], nil],
       [:switch, 59, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Mosswater Industrial.", "Mosswater Industrial", nil, [[71, 224]], true],
-      ]],
+      ], nil],
       [:switch, 61, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Head to Peridot Ward.", "Peridot Ward", nil, [[57, 61]], true],
-      ]],
+      ], nil],
       [:switch, 62, "Episode 1: Reborn, the City of Ruin", 1, [
         [0, "Talk to Julia in Peridot Gym.", "Peridot Gym", nil, [[351, 1]], false],
-      ]],
+      ], nil],
       [:variable, 56, "Episode 2: Reap What's Been Sewn", 22, [
         [0, "Talk to Victoria in Lower Peridot Ward.", "Lower Peridot Ward", nil, [[37, 100]], false],
         [1, "Talk to Victoria in Opal Ward.", "Opal Ward", nil, [[29, 7]], false],
@@ -1145,7 +1145,7 @@
         [18, "Head to Obsidia Ward.", "Obsidia Ward", nil, [[36, 69]], true],
         [19, "Head to Onyx Trainers' School.", "Onyx Trainers' School", nil, [[119, 1]], true],
         [21, "Talk to Fern in Onyx Trainers' School.", "Onyx Trainers' School", nil, [[125, 3]], false],
-      ]],
+      ], nil],
       [:variable, 77, "Episode 3: Domino", 18, [
         [0, "Talk to Florinia in Onyx Trainers' Arena.", "Onyx Trainers' Arena", nil, [[127, 2]], false],
         [1, "Talk to someone in Jasper Stairway.", "Jasper Stairway", nil, [[423, 15]], false],
@@ -1162,7 +1162,7 @@
         [15, "Talk to Corey in Beryl Gym.", "Beryl Gym", nil, [[370, 2]], false],
         [16, "Head to Beryl Bridge.", "Beryl Bridge", nil, [[144, 8]], false],
         [17, "Head to Lapis Ward.", "Lapis Ward", nil, [[144, 8], [80, 20]], false],
-      ]],
+      ], nil],
       [:variable, 92, "Episode 4: Aftershocks", 19, [
         [0, "Talk to someone in Lapis Ward.", "Lapis Ward", nil, [[80, 35]], false],
         [1, "Head to Lapis Ward.", "Lapis Ward", nil, [[80, 20]], false],
@@ -1177,10 +1177,10 @@
         [16, "Head to Dr. Connal's Orphanage.", "Dr. Connal's Orphanage", nil, [[181, 1]], true],
         [17, "Head to Lapis Gym.", "Lapis Gym", nil, [[176, 2]], true],
         [18, "Talk to Shelly in Lapis Gym.", "Lapis Gym", nil, [[182, 101]], false],
-      ]],
+      ], nil],
       [:switch, 134, "Episode 4: Aftershocks", 1, [
         [0, "Talk to Shelly in Lapis Gym.", "Lapis Gym", nil, [[182, 101]], false],
-      ]],
+      ], nil],
       [:variable, 104, "Episode 5: Escape! from Reborn City", 32, [
         [0, "Head to Lapis Gym.", "Lapis Gym", nil, [[176, 10]], false],
         [1, "Head to Lapis Ward.", "Lapis Ward", "Lapis Ward Orphanage", [[80, 88]], true],
@@ -1201,10 +1201,10 @@
         [23, "Head to Lapis Ward.", "Lapis Ward", "Lapis Ward Orphanage", [[80, 39]], true],
         [24, "Talk to Charlotte in Underground Railnet.", "Underground Railnet", nil, [[196, 18]], false],
         [28, "Search around Yureyu Power Plant.", "Yureyu Power Plant", nil, [[198, 7], [198, 8], [198, 9], [198, 10]], true],
-      ]],
+      ], nil],
       [:switch, 139, "Episode 5: Escape! from Reborn City", 1, [
         [0, "Talk to Shade in Yureyu Power Plant.", "Yureyu Power Plant", nil, [[197, 30]], false],
-      ]],
+      ], nil],
       [:variable, 107, "Episode 6: Poison In Vein", 28, [
         [0, "Head to Underground Railnet.", "Underground Railnet", nil, [[196, 26]], true],
         [2, "Head to Yureyu Power Plant.", "Yureyu Power Plant", nil, [[197, 30]], true],
@@ -1226,7 +1226,7 @@
         [25, "Head to Apophyll Academy.", "Apophyll Academy", nil, [[26, 10]], true],
         [26, "Talk to Kiki in Apophyll Academy.", "Apophyll Academy", nil, [[17, 39]], false],
         [27, "Head to Apophyll Academy.", "Apophyll Academy", nil, [[26, 6]], true],
-      ]],
+      ], nil],
       [:variable, 118, "Episode 7: Poison In Vain", 18, [
         [0, "Head to Azurine Island.", "Azurine Island", nil, [[206, 81]], false],
         [1, "Head to Observation Facility.", "Observation Facility", nil, [[208, 10], [208, 15]], false],
@@ -1245,7 +1245,7 @@
         [15, "Talk to Aya in Wasteland Hideout.", "Wasteland Hideout", nil, [[224, 2]], false],
         [16, "Talk to Cain in Byxbysion Wasteland.", "Byxbysion Wasteland", nil, [[209, 92]], false],
         [17, "Head to Byxbysion Wasteland.", "Byxbysion Wasteland", nil, [[210, 4]], false],
-      ]],
+      ], nil],
       [:variable, 123, "Episode 8: Of Fathers Forgotten", 22, [
         [0, "Head to Underground Railnet.", "Underground Railnet", "Underground Railnet East", [[225, 1], [225, 3]], false],
         [1, "Head to Underground Railnet.", "Underground Railnet", "Underground Railnet East", [[225, 2]], true],
@@ -1265,7 +1265,7 @@
         [18, "Talk to Serra in Voclain Estate.", "Voclain Estate", nil, [[506, 55]], false],
         [20, "Head to Spinel Town.", "Spinel Town", nil, [[271, 192]], true],
         [21, "Head to Voclain Estate.", "Voclain Estate", nil, [[239, 27]], true],
-      ]],
+      ], nil],
       [:variable, 149, "Episode 9: Sister's Keeper", 21, [
         [0, "Search around Belrose Manse.", "Belrose Manse", "Defending Belrose Manse", [[233, 19]], true],
         [1, "Talk to Noel in Tanzan Cove.", "Tanzan Cove", nil, [[232, 12]], false],
@@ -1286,7 +1286,7 @@
         [18, "Talk to Noel in Tanzan Cove.", "Tanzan Cove", nil, [[232, 12]], false],
         [19, "Talk to Noel in Belrose Manse.", "Belrose Manse", "Defending Belrose Manse", [[233, 68]], false],
         [20, "Talk to Noel in Belrose Manse.", "Belrose Manse", "Defending Belrose Manse", [[233, 59]], false],
-      ]],
+      ], nil],
       [:variable, 150, "Episode 10: Into Darkness", 42, [
         [0, "Head to Tanzan Mountain.", "Tanzan Mountain", "Tanzan Mountain Boom and Goodies", [[272, 25], [272, 27], [272, 28]], false],
         [2, "Head to Route 1.", "Route 1", nil, [[285, 68]], false],
@@ -1324,10 +1324,10 @@
         [38, "Search around Vanhanen Castle.", "Vanhanen Castle", nil, [[318, 51], [318, 60]], true],
         [39, "Talk to someone in Vanhanen Castle.", "Vanhanen Castle", nil, [[318, 43]], false],
         [40, "Head to Vanhanen Castle.", "Vanhanen Castle", nil, [[315, 35]], true],
-      ]],
+      ], nil],
       [:switch, 283, "Episode 10: Into Darkness", 1, [
         [0, "Head to Vanhanen Castle.", "Vanhanen Castle", nil, [[315, 35]], true],
-      ]],
+      ], nil],
       [:variable, 159, "Episode 11: Out of Light", 21, [
         [0, "Head to Vanhanen Castle.", "Vanhanen Castle", nil, [[293, 26]], true],
         [1, "Head to Vanhanen Castle.", "Vanhanen Castle", nil, [[293, 5], [293, 6]], false],
@@ -1348,10 +1348,10 @@
         [18, "Head to Iolia Valley.", "Iolia Valley", nil, [[334, 1]], false],
         [19, "Head to Iolia Valley.", "Iolia Valley", nil, [[343, 5], [343, 6]], false],
         [20, "Head to Iolia Valley.", "Iolia Valley", nil, [[345, 4]], true],
-      ]],
+      ], nil],
       [:switch, 422, "Episode 11: Out of Light", 1, [
         [0, "Talk to Luna in Iolia Valley.", "Iolia Valley", nil, [[350, 2]], false],
-      ]],
+      ], nil],
       [:variable, 173, "Episode 12: Demarcation", 14, [
         [0, "Talk to Cain in Agate City Checkpoint.", "Agate City Checkpoint", nil, [[298, 4]], false],
         [1, "Head to Agate Circus.", "Agate Circus", nil, [[355, 51]], true],
@@ -1364,10 +1364,10 @@
         [10, "Talk to Samson in Big Top.", "Big Top", nil, [[357, 16]], false],
         [12, "Head to Big Top.", "Big Top", nil, [[356, 43]], true],
         [13, "Head to Big Top.", "Big Top", nil, [[357, 16]], true],
-      ]],
+      ], nil],
       [:switch, 460, "Episode 12: Demarcation", 1, [
         [0, "Head to Big Top.", "Big Top", nil, [[356, 43]], true],
-      ]],
+      ], nil],
       [:variable, 184, "Episode 13: Cascade", 22, [
         [0, "Talk to Titania in Fiore Mansion.", "Fiore Mansion", nil, [[362, 37]], false],
         [4, "Head to Celestinine Cascade.", "Celestinine Cascade", nil, [[359, 28]], true],
@@ -1384,7 +1384,7 @@
         [15, "Head to Calcenon Checkpoint.", "Calcenon Checkpoint", nil, [[418, 4]], false],
         [16, "Talk to Saphira in Calcenon City.", "Calcenon City", nil, [[413, 51]], false],
         [21, "Head to Calcenon Checkpoint.", "Calcenon Checkpoint", nil, [[418, 4]], false],
-      ]],
+      ], nil],
       [:variable, 193, "Episode 14: //outlier.corruption", 45, [
         [0, "Talk to Avalugg in Ametrine Mountain.", "Ametrine Mountain", nil, [[432, 1]], false],
         [1, "Head to Ametrine Mountain.", "Ametrine Mountain", nil, [[364, 26]], true],
@@ -1420,7 +1420,7 @@
         [42, "Head to Indigo Plateau.", "Indigo Plateau", nil, [[454, 4], [454, 5]], false],
         [43, "Talk to Terra in Champion Room.", "Champion Room", nil, [[456, 3]], false],
         [44, "Head to Big Top.", "Big Top", nil, [[357, 15]], true],
-      ]],
+      ], nil],
       [:variable, 276, "Episode 15: Never After", 40, [
         [0, "Head to Celestinine Cascade.", "Celestinine Cascade", nil, [[466, 3]], true],
         [1, "Head to Water Treatment Center.", "Water Treatment Center", nil, [[467, 14]], true],
@@ -1459,10 +1459,10 @@
         [37, "Talk to Ciel in Big Top.", "Big Top", nil, [[357, 36]], false],
         [38, "Head to Big Top.", "Big Top", nil, [[356, 43]], true],
         [39, "Head to Big Top.", "Big Top", nil, [[357, 36]], true],
-      ]],
+      ], nil],
       [:switch, 479, "Episode 15: Never After", 1, [
         [0, "Head to Devon Corp? (renovated).", "Devon Corp? (renovated)", nil, [[765, 99]], true],
-      ]],
+      ], nil],
       [:variable, 339, "Episode 16: A City, Reborn", 48, [
         [0, "Talk to Ame in Grand Hall.", "Grand Hall", nil, [[38, 54]], false],
         [1, "Talk to Adrienn, Arc and Victoria.", "Coral Ward (renovated)", "Neo Coral Ward", [[526, 57], [527, 66], [552, 35]], false],
@@ -1496,7 +1496,13 @@
         [49, "Talk to Ame in Grand Hall.", "Grand Hall", nil, [[38, 54], [613, 5], [229, 150]], false],
         [50, "Talk to people in several places, starting with Lower Peridot Ward.", "Lower Peridot Ward", nil, [[570, 2], [594, 5], [53, 10], [520, 88], [524, 80], [527, 76], [528, 33], [530, 94], [531, 3], [535, 4], [117, 62], [543, 42], [548, 17], [551, 18], [559, 16]], false],
         [55, "Talk to Adrienn in Coral Gym (renovated).", "Coral Gym (renovated)", nil, [[613, 5]], false],
-      ]],
+      ], nil],
+      [:switch, 875, "Episode 17: Rust Thicker Than Water", 1, [
+        [0, "Head to 2R400 Scrap.", "2R400 Scrap", nil, [[666, 27], [666, 28], [666, 29]], false],
+      ], "Take the train from Lower Peridot Ward to the Tourmaline Desert, then head north to the scrapyard."],
+      [:switch, 874, "Episode 17: Rust Thicker Than Water", 1, [
+        [0, "Head to Once Upon a Somewhere.", "Once Upon a Somewhere", nil, [[696, 100], [696, 101]], false],
+      ], nil],
       [:variable, 381, "Episode 17: Rust Thicker Than Water", 21, [
         [0, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 20], [698, 21], [698, 22]], false],
         [1, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 23]], true],
@@ -1515,10 +1521,10 @@
         [18, "Talk to Titania in Fiore Arena.", "Fiore Arena", nil, [[679, 1], [679, 2]], false],
         [19, "Talk to Amaria in Fiore Arena.", "Fiore Arena", nil, [[679, 1]], false],
         [20, "Head to Fiore Gym.", "Fiore Gym", nil, [[678, 5], [678, 7]], false],
-      ]],
+      ], nil],
       [:switch, 657, "Episode 17: Rust Thicker Than Water", 1, [
         [0, "Talk to Amaria in Fiore Arena.", "Fiore Arena", nil, [[679, 1]], false],
-      ]],
+      ], nil],
       [:variable, 391, "Episode 18: Void-Kissed", 61, [
         [0, "Head to Calcenon City.", "Calcenon City", nil, [[417, 23]], true],
         [1, "Talk to Charlotte in Calcenon Checkpoint.", "Calcenon Checkpoint", nil, [[418, 9]], false],
@@ -1570,10 +1576,10 @@
         [57, "Head to Agate City.", "Agate City", nil, [[763, 170]], true],
         [58, "Talk to Shelly in Agate City.", "Agate City", nil, [[763, 163]], false],
         [59, "Head to Agate Arena.", "Agate Arena", nil, [[740, 3]], false],
-      ]],
+      ], nil],
       [:switch, 658, "Episode 18: Void-Kissed", 1, [
         [0, "Head to Agate Arena.", "Agate Arena", nil, [[740, 3]], false],
-      ]],
+      ], nil],
       [:variable, 475, "Episode 19: Pokemon Reborn", 145, [
         [0, "Talk to Hardy in Calcenon City.", "Calcenon City", nil, [[413, 102]], false],
         [1, "Talk to Bennett in Calcenon City.", "Calcenon City", nil, [[413, 118]], false],
@@ -1649,7 +1655,34 @@
         [142, "Head to Victory Road.", "Victory Road", nil, [[796, 27]], true],
         [143, "Head to Victory Road.", "Victory Road", nil, [[798, 14], [798, 15]], false],
         [144, "Head to Victory Road.", "Victory Road", nil, [[798, 16]], true],
-      ]],
+      ], nil],
+      [:variable, 552, "Episode 19: Pokemon Reborn", 25, [
+        [0, "Head to Charous Hall.", "Charous Hall", nil, [[817, 1], [817, 2]], false],
+        [1, "Head to Charous Hall.", "Charous Hall", nil, [[817, 27]], true],
+        [2, "Head to Charous Hall.", "Charous Hall", nil, [[818, 27], [818, 25], [818, 26]], false],
+        [3, "Head to Charous Hall.", "Charous Hall", nil, [[818, 49], [818, 33]], true],
+        [4, "Head to Charous Hall.", "Charous Hall", nil, [[819, 74], [819, 75]], false],
+        [5, "Head to Charous Hall.", "Charous Hall", nil, [[819, 92]], true],
+        [6, "Head to Charous Hall.", "Charous Hall", nil, [[820, 28], [820, 26], [820, 27], [843, 27], [843, 28], [843, 29], [843, 30], [843, 31]], false],
+        [7, "Head to Charous Hall.", "Charous Hall", nil, [[820, 66], [843, 32]], true],
+        [8, "Head to Charous Hall.", "Charous Hall", nil, [[821, 2], [821, 3], [821, 4], [821, 5]], false],
+        [9, "Head to Grand Stairway.", "Grand Stairway", nil, [[180, 31], [821, 22]], true],
+        [10, "Head to Grand Stairway.", "Grand Stairway", nil, [[180, 31]], true],
+        [14, "Head to Grand... Somewhere.", "Grand... Somewhere", nil, [[304, 14]], true],
+        [15, "Head to Grand... Somewhere.", "Grand... Somewhere", nil, [[304, 15], [304, 16], [304, 17], [304, 18]], false],
+        [16, "Head to Grand... Somewhere.", "Grand... Somewhere", nil, [[304, 19]], true],
+        [17, "Head to Citae Astrae.", "Citae Astrae", nil, [[305, 41]], true],
+        [18, "Head to Citae Astrae.", "Citae Astrae", nil, [[307, 36]], true],
+        [19, "Head to Emerald Tower.", "Emerald Tower", nil, [[822, 5], [822, 6]], false],
+        [20, "Head to Emerald Tower.", "Emerald Tower", nil, [[822, 26]], true],
+        [21, "Head to Citae Astrae.", "Citae Astrae", nil, [[308, 30]], true],
+        [22, "Head to Sapphire Tower.", "Sapphire Tower", nil, [[823, 40]], true],
+        [23, "Head to Citae Astrae.", "Citae Astrae", nil, [[306, 74], [306, 75]], false],
+        [24, "Head to Citae Astrae.", "Citae Astrae", nil, [[306, 73]], true],
+      ], "The Elite Four wait in Charous Hall."],
+      [:switch, 1305, "Episode 19: Pokemon Reborn", 1, [
+        [0, "Head to New World.", "New World", nil, [[824, 3]], true],
+      ], nil],
     ]],
   ]
 }

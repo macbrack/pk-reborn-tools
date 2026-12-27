@@ -269,10 +269,12 @@ class UnlocksToolTest < Minitest::Test
     assert_empty b.problems
   end
 
-  # Episode 16 runs an errand above its done value: the steps go on there, and back down to it.
+  # A done value below the highest set ends the tracker there; Episode 16 runs an errand above its done value, so
+  # with `beyond` the steps go on there.
   def test_a_done_value_below_an_errand_keeps_the_errand_steps
     b = story_builder
-    variable = b.send(:tracker, :variable, 56, 2, 6)
+    assert_equal [6, [0, 1, 2, 4, 5]], b.send(:tracker, :variable, 56, 2, 6).values_at(3, 4).then { |d, st| [d, st.map(&:first)] }
+    variable = b.send(:tracker, :variable, 56, 2, 6, true)
     assert_equal 6, variable[3]
     froms = variable[4].map(&:first)
     refute_includes froms, 6
