@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.17.1 - 2026-12-27
+- While you move a held item in the PC, the box hand closes around the item's icon, and goes back to normal when you place it or back out.
+
 ## 1.17.0 - 2026-12-27
 - The Pokégear's Unlocks button is now called **Guide**. If you had switched it off, it stays off.
 - Guide: **All current**, at the top of the badge list, puts together everything the badges you have open up.
