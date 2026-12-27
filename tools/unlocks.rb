@@ -120,6 +120,11 @@ module Unlocks
       names
     end
 
+    # The names of every map under this one.
+    def names_under(id)
+      @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
+    end
+
     private
 
     def by_name(hash)
@@ -356,15 +361,20 @@ module Unlocks
       Unlocks.rows('locations.csv').each do |row|
         sec = Unlocks.section(row['Before Gym'])
         next unless sec
-        row['Location'].split(/\s*,\s*/).each do |part|
-          next if part.match?(/\A#{FLOOR_NAME}\z/i)   # "1F, 3F": the floors of the place before
-          area_names(part.strip.sub(FLOOR, '')).each do |name|
-            key = Unlocks.norm(name)
-            firsts[key] = [name, sec] if firsts[key].nil? || (sec <=> firsts[key][1]) == -1
-          end
+        cell_places(row['Location']).each do |name|
+          key = Unlocks.norm(name)
+          firsts[key] = [name, sec] if firsts[key].nil? || (sec <=> firsts[key][1]) == -1
         end
       end
       firsts.each_value { |name, (badges, after)| add(badges, :area, name, nil, nil, nil, after) }
+    end
+
+    # A location cell's places, as the game names them.
+    def cell_places(cell)
+      cell.split(/\s*,\s*/).flat_map do |part|
+        next [] if part.match?(/\A#{FLOOR_NAME}\z/i)   # "1F, 3F": the floors of the place before
+        area_names(part.strip.sub(FLOOR, ''))
+      end
     end
 
     def area_names(cell)
@@ -381,10 +391,20 @@ module Unlocks
       if (base = name[/\A(.+?) Renovated\z/, 1] || name[/\ANeo (.+)\z/, 1]) && map_named(base)
         return "#{map_named(base)} (renovated)"
       end
-      if (region, part = name.match(/\A(New World|Glitch City) - (.+)\z/)&.captures) && map_named(region)
-        return "#{map_named(region)}: #{part}"
+      if (region, part = name.match(/\A(New World|Glitch City) - (.+)\z/)&.captures) && region_parts(region)[Unlocks.norm(part)]
+        return "#{map_named(region)}: #{region_parts(region)[Unlocks.norm(part)]}"
       end
       map_named(name)
+    end
+
+    # The places a region's maps sit in or under, by norm: a New World map hangs under the place it's reached from
+    # (Route 2's), Glitch City's places hang under Glitch City.
+    def region_parts(region)
+      (@region_parts ||= {})[region] ||= begin
+        ids = @game.maps.keys.select { |id| @game.map_name(id).start_with?(region) }
+        names = ids.flat_map { |id| @game.names_up(id).drop(1) + @game.names_under(id) }
+        names.map { |n| n.sub(FLOOR, '') }.reject { |n| n.start_with?(region) }.to_h { |n| [Unlocks.norm(n), n] }
+      end
     end
 
     # The game's own spelling of a map name, floors aside, or nil.

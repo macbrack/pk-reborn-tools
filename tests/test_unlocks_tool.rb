@@ -86,4 +86,67 @@ class UnlocksToolTest < Minitest::Test
     error = assert_raises(RuntimeError) { walkthrough('main_ep_01.md' => "*Volt Badge*\n") {} }
     assert_match(/1 of 18 badges/, error.message)
   end
+
+  # A made-up game: map id => [name, parent id, mining spots]. The Builder reads the real data/unlocks/ files.
+  class FakeGame
+    MAPS = {
+      1 => ['Citrine Mountain 1F', 0, 0], 2 => ['Beryl Ward', 0, 0], 3 => ['Beryl Cemetery', 0, 0],
+      4 => ['Peridot Ward', 0, 0], 5 => ['Route 2', 0, 0], 6 => ['New World', 5, 0],
+      7 => ['Tanzan Depths 1F', 0, 2], 8 => ['Tanzan Depths B1F', 0, 3]
+    }.freeze
+    def maps; MAPS.to_h { |id, (_, _, spots)| [id, (1..spots).map { |e| [e, ['pbMiningGame']] }] }; end
+    def map_name(id); MAPS[id][0]; end
+    def region?(_); false; end
+    def item(name); name.to_s.upcase.gsub(/[^A-Z0-9]/, '').to_sym; end
+    def names_up(id)
+      names = []
+      while id && MAPS[id]
+        names << MAPS[id][0]
+        id = MAPS[id][1]
+      end
+      names
+    end
+    def names_under(id); MAPS.select { |_, (_, parent)| parent == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }; end
+  end
+
+  def builder
+    walk = Struct.new(:finds, :shops, :tutors).new([], [], [])
+    Unlocks::Builder.new(FakeGame.new, walk)
+  end
+
+  def test_location_cells_become_the_games_map_names
+    b = builder
+    assert_equal ['Citrine Mountain'], b.send(:cell_places, 'Citrine Mountain 1F, 3F')
+    assert_equal ['Beryl Ward', 'Beryl Cemetery'], b.send(:cell_places, 'Beryl Ward/Cemetery')   # place_names.csv
+    assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Peridot Ward Renovated')
+    assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Neo Peridot Ward')
+    assert_equal ['New World: Route 2'], b.send(:cell_places, 'New World - Route 2')
+    assert_equal [], b.send(:cell_places, 'Eeveelutions')
+    assert_empty b.problems
+  end
+
+  def test_a_place_that_is_no_map_fails_the_build
+    b = builder
+    assert_equal [], b.send(:cell_places, 'Nowhere Land')
+    assert_equal [], b.send(:cell_places, 'New World - Rute 2')
+    assert_equal 2, b.problems.size
+    assert_match(/Nowhere Land is no map/, b.problems.first)
+  end
+
+  def test_mining_spots_add_up_per_place
+    b = builder
+    b.send(:mining)
+    assert_equal [['Tanzan Depths', 5]], b.entries.map { |e| [e.key, e.extra] }
+  end
+
+  def test_a_place_spelt_two_ways_fails_the_build
+    b = builder
+    b.send(:add, 1, :tm, :TM01, 'Onyx Arcade', nil, nil, nil)
+    b.send(:add, 2, :item, :X, 'Onyx arcade', nil, nil, nil)
+    b.send(:add, 2, :item, :Y, "Onyx Trainer's School", nil, nil, nil)   # mended by place_names.csv
+    b.send(:one_spelling)
+    assert_equal ["Onyx Trainers' School"], [b.entries.last.place]
+    assert_equal 1, b.problems.size
+    assert_match(%r{Onyx Arcade / Onyx arcade}, b.problems.first)
+  end
 end
