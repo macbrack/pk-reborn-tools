@@ -22,9 +22,10 @@ module BadgeUnlocks
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
   # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move and `item`
-  # an item whose details the line opens (a TM opens its move).
-  # `way` holds GuideArrow.start's arguments for the line (zzzz_guide_arrow.rb shows the way when it's installed).
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, :way, keyword_init: true)
+  # an item whose details the line opens (a TM opens its move); `way` what the Guide arrow needs to lead there
+  # (GuideArrow.start's arguments: name, spots, and needle, item, near as it wants them); `act` runs when picked.
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, :way, :act,
+                   keyword_init: true)
   # `spots`: [map id, event id] of each event the entry stands for.
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after, :spots)
 
@@ -63,7 +64,7 @@ module BadgeUnlocks
         _from, todo, place, heading, spots, near = step
         detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
         Row.new(text: _INTL("{1}: {2}", name, place), detail: detail, next: true,
-                way: { name: todo, spots: spots, near: near })
+                way: { name: todo, spots: spots, near: near, done: -> { quest_step(trackers)[1] != step } })
       end
     end
 
@@ -122,6 +123,7 @@ module BadgeUnlocks
         rows[entry.kind] << row if row
       end
       rows[:tutor] = tutors(rows[:tutor])
+      rows[:item] = one_line_each(rows[:item]) if group == :current
       badges = group == :current ? (1..[earned, ALL].min).to_a : [group].grep(Integer)
       badges.each { |badge| rows[:field].concat(field_moves(badge)) }
       cap = level_cap(group == :current ? earned : group) if group.is_a?(Integer) || group == :current
@@ -137,7 +139,7 @@ module BadgeUnlocks
         categories(group).flat_map do |label, rows|
           rows.select { |row| text_of(row).downcase.include?(words) }.map do |row|
             Row.new(text: row.text, detail: ["#{title(group)} · #{label}"] + row.detail, done: row.done,
-                    goods: row.goods, move: row.move, item: row.item)
+                    goods: row.goods, move: row.move, item: row.item, way: row.way)
           end
         end
       end
@@ -162,16 +164,26 @@ module BadgeUnlocks
       [lines, field(data, :desc)]
     end
 
-    # An item's details as the running game has them: [label, value] lines (how many the player has, its price), then
-    # its description.
+    # An item's details as the running game has them: [label, value] lines (how many the player has, its price), its
+    # description, then every place it can be got among the badges shown, as [badge, entry].
     def item_info(key)
       data = item(key)
-      return [[], nil] unless data
+      return [[], nil, []] unless data
       price = field(data, :price).to_i
       lines = [[_INTL("In your bag"), $PokemonBag ? $PokemonBag.pbQuantity(key).to_s : "0"]]
       lines << [_INTL("Price"), "$#{price}"] if price > 0
       desc = respond_to?(:getItemDescription, true) ? getItemDescription(key) : field(data, :desc)
-      [lines, desc]
+      shown = groups
+      places = self.data[:entries].filter_map do |entry|
+        group = group_of(entry)
+        [group, entry] if entry.kind == :item && entry.key == key && shown.include?(group)
+      end
+      [lines, desc, places]
+    end
+
+    # "3: Cocoon: Onyx Arcade", a place an item can be got, for its page.
+    def place_line(group, entry)
+      Row.new(text: "#{short(group)}: #{entry.place}", detail: lines(entry), next: next_badge?(group))
     end
 
     private
@@ -192,30 +204,40 @@ module BadgeUnlocks
         move = item(entry.key) && pbGetTM(entry.key)   # the game's own lookup, which follows a randomized game
         return nil unless move && $cache.moves[move]
         Row.new(text: "#{getItemName(entry.key)} #{getMoveName(move)}", detail: lines(entry), done: owned?(entry.key),
-                move: move)
+                move: move, way: way(entry, getItemName(entry.key), needle: ":#{entry.key}", item: entry.key))
       when :tutor
         return nil unless $cache.moves[entry.key]
         known = $Trainer && $Trainer.tutorlist ? $Trainer.tutorlist.include?(entry.key) : false
         detail = [entry.note, after_line(entry), known ? _INTL("Already unlocked") : nil].compact
         Row.new(text: getMoveName(entry.key), detail: detail, done: known, tutor: entry.place, at: entry.extra,
-                move: entry.key)
+                move: entry.key, way: way(entry, entry.place || getMoveName(entry.key)))
       when :item
         return nil unless item(entry.key)
-        Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key), item: entry.key)
+        Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key), item: entry.key,
+                way: way(entry, getItemName(entry.key), needle: ":#{entry.key}", item: entry.key))
       when :trade
         trade_row(entry)
       when :shop
-        Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra))
+        Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra), way: way(entry, entry.key))
       when :floor
-        Row.new(text: _INTL("Department Store {1}", entry.key), detail: lines(entry),
-                goods: goods(entry.extra.map { |key| [key, nil] }))
+        name = _INTL("Department Store {1}", entry.key)
+        Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }),
+                way: way(entry, name))
       when :mining
-        Row.new(text: entry.key, detail: [_INTL("Mining spots: {1}", entry.extra), after_line(entry)].compact)
+        Row.new(text: entry.key, detail: [_INTL("Mining spots: {1}", entry.extra), after_line(entry)].compact,
+                way: way(entry, _INTL("Mining spot"), needle: "pbMiningGame"))
       end
     end
 
     def lines(entry)
       [entry.place, entry.note, after_line(entry)].compact
+    end
+
+    # What the arrow needs to lead to an entry's map events, or nil when it has none or the arrow isn't installed.
+    # `needle` is what a page that hands it over holds, so a used-up one is passed by.
+    def way(entry, name, needle: nil, item: nil)
+      return nil unless defined?(GuideArrow) && entry.spots && !entry.spots.empty?
+      { name: name, spots: entry.spots, needle: needle, item: item }
     end
 
     # "Greg: Bibarel for Munna", where and what's swapped below; several given (the game picks one) open as a list.
@@ -229,7 +251,8 @@ module BadgeUnlocks
                 given.size == 1 ? _INTL("Gives {1}", got) : _INTL("Gives one of: {1}", given.join(", ")),
                 after_line(entry)].compact
       Row.new(text: _INTL("{1}: {2} for {3}", entry.key, wanted, got), detail: detail,
-              goods: given.size > 1 ? given.map { |name| Row.new(text: name, detail: []) } : nil)
+              goods: given.size > 1 ? given.map { |name| Row.new(text: name, detail: []) } : nil,
+              way: way(entry, entry.key, needle: "pbStartTrade"))
     end
 
     def mon_name(species, form = 0)
@@ -237,11 +260,23 @@ module BadgeUnlocks
       name.to_s.empty? ? species.to_s.capitalize : name
     end
 
+    # All current's items: one line per item, the first place it's got, with how many more there are (its page lists
+    # them all).
+    def one_line_each(rows)
+      rows.group_by(&:item).map do |_, same|
+        first = same.first
+        next first if same.size == 1
+        more = same.size == 2 ? _INTL("And 1 more place") : _INTL("And {1} more places", same.size - 1)
+        Row.new(text: first.text, detail: first.detail + [more], done: first.done, item: first.item)
+      end
+    end
+
     # Move tutors as the player meets them: one line per tutor, which opens the moves it teaches.
     def tutors(moves)
       moves.group_by(&:tutor).map do |tutor, list|
         detail = [list.first.at, _INTL("Teaches {1}", list.map(&:text).join(", "))].compact
-        Row.new(text: tutor || _INTL("Move tutor"), detail: detail, goods: list, done: list.all?(&:done))
+        Row.new(text: tutor || _INTL("Move tutor"), detail: detail, goods: list, done: list.all?(&:done),
+                way: list.first.way)
       end
     end
 
@@ -352,9 +387,11 @@ class Scene_BadgeUnlocks
       pbPlayCancelSE()
       @views.pop
       return $scene = Scene_Pokegear.new(@return_index) if @views.empty?
+      renew_badges if @views.size == 1
       refresh
     elsif Input.trigger?(Input::C)
       row = view.rows[view.index]
+      return act(row) if row && row.act
       opened = row && open(row)
       return unless opened
       pbPlayDecisionSE()
@@ -369,10 +406,47 @@ class Scene_BadgeUnlocks
 
   private
 
+  def act(row)
+    pbPlayDecisionSE()
+    row.act.call
+    renew_badges if @views.size == 1
+    refresh
+  end
+
+  # The badge list made again (the arrow's line comes and goes), the cursor kept on the line it was on.
+  def renew_badges
+    old = @views[0]
+    was = old.rows[old.index] && old.rows[old.index].text
+    view = badge_view
+    view.index = view.rows.index { |r| r.text == was } || [old.index, view.rows.size - 1].min
+    view.top = [[view.index - LINES + 1, old.top].max, view.index].min
+    @views[0] = view
+  end
+
+  # "Show the way": the arrow leads to the line's places once the menus close.
+  def show_way_row(way)
+    showing = defined?(GuideArrow) && GuideArrow.active? && GuideArrow.target.name == way[:name] &&
+              GuideArrow.target.spots == way[:spots]
+    BadgeUnlocks::Row.new(text: showing ? _INTL("Showing the way") : _INTL("Show the way"), done: showing,
+                          detail: [_INTL("An arrow on the map points the shortest way there.")],
+                          act: lambda {
+                            GuideArrow.start(way[:name], way[:spots], needle: way[:needle], item: way[:item],
+                                             near: way[:near] || false, done: way[:done])
+                            row = @views.last.rows[@views.last.index]
+                            row.text = _INTL("Showing the way")
+                            row.done = true
+                          })
+  end
+
   def badge_view
     data = BadgeUnlocks.data
     return View.new(_INTL("Guide"), [], 0, 0, _INTL("The guide's lists are missing: install the pack again.")) unless data
-    rows = BadgeUnlocks.quest_rows
+    rows = []
+    if defined?(GuideArrow) && GuideArrow.active?
+      rows << BadgeUnlocks::Row.new(text: _INTL("Stop showing the way"), detail: [GuideArrow.target.name],
+                                    act: -> { GuideArrow.stop })
+    end
+    rows += BadgeUnlocks.quest_rows
     rows << BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
                                   open: -> { search_view })
     rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
@@ -405,7 +479,16 @@ class Scene_BadgeUnlocks
   end
 
   # The list a line opens: its own (badges, categories, search), a shop's or floor's stock, or a move's details.
+  # A line with a way to show gets "Show the way" first in what it opens, or opens just that.
   def open(row)
+    view = opened_view(row)
+    return view unless row.way
+    view ||= View.new(row.text, [], 0, 0)
+    view.rows = [show_way_row(row.way)] + view.rows
+    view
+  end
+
+  def opened_view(row)
     return row.open.call if row.open
     return View.new(row.text, row.goods, 0, 0, _INTL("Nothing listed.")) if row.goods
     return move_view(row.move) if row.move
@@ -413,10 +496,11 @@ class Scene_BadgeUnlocks
     nil
   end
 
-  # An item's count in the bag and price, its description below.
+  # An item's count in the bag and price, its description below, then every place to get it in the badges shown.
   def item_view(key)
-    lines, desc = BadgeUnlocks.item_info(key)
+    lines, desc, places = BadgeUnlocks.item_info(key)
     rows = lines.map { |label, value| BadgeUnlocks::Row.new(text: "#{label}: #{value}", detail: [desc].compact) }
+    rows.concat(places.map { |group, entry| BadgeUnlocks.place_line(group, entry) })
     View.new(getItemName(key), rows, 0, 0, _INTL("This game has no such item."))
   end
 
@@ -454,7 +538,7 @@ class Scene_BadgeUnlocks
       color = row.next ? GOLD : (row.done ? GREY : WHITE)
       fits = bitmap.text_size(row.text).width <= ROW_W
       (fits ? text : small) << [row.text, 20, fits ? y : y + 4, 0, color, SHADOW]   # long shop names: small font
-      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item
+      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item || row.way
     end
     pbDrawTextPositions(bitmap, text)
     pbSetSmallFont(bitmap)
