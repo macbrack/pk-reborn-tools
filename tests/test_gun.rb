@@ -505,4 +505,21 @@ class GunTest < Minitest::Test
     assert_equal 2, @foe.hp
     assert_equal [0], $written
   end
+
+  def test_turned_off_in_the_settings_the_bag_takes_the_gun_out_and_the_nurse_is_quiet
+    scene = PokemonBag_Scene.new
+    scene.pbStartScene($PokemonBag)
+    check
+    fire
+    with_setting(:gun, false) do
+      scene.pbStartScene($PokemonBag)
+      assert_equal 0, $PokemonBag.pbQuantity(:GUN)
+      assert_empty $PokemonBag.pockets[8]
+      $said.clear
+      30.times { Kernel.pbPokerus? }
+      assert_empty $said
+    end
+    scene.pbStartScene($PokemonBag)
+    assert_equal 1, $PokemonBag.pbQuantity(:GUN), "back when turned on again"
+  end
 end

@@ -60,7 +60,7 @@ module AreaEncounters
       map = $cache.mapdata[$game_map.map_id]
       now = pbGetTimeNow
       list = map ? table_pages(map, now) : []
-      list = (list + [static_page(now)]).compact
+      list = (list + [RebornSettings.on?(:encounter_statics) ? static_page(now) : nil]).compact
       around = surroundings
       list.each do |p|
         p.near = !p.now && !!around[p.kind]
@@ -389,5 +389,7 @@ class Scene_AreaEncounters
   end
 end
 
+RebornSettings.add(:encounters, "Area Encounters", "An Encounters button in the Pokégear: the wild Pokémon around you.")
+RebornSettings.add(:encounter_statics, "Static Pokémon", "The Encounters page for one-off Pokémon standing on screen.")
 RebornPokegear.add(:encounters, AreaEncounters::LABEL,
-                   shown: -> { true }, open: ->(index) { $scene = Scene_AreaEncounters.new(index) })
+                   shown: -> { RebornSettings.on?(:encounters) }, open: ->(index) { $scene = Scene_AreaEncounters.new(index) })

@@ -239,4 +239,9 @@ class IncubatorUtilitiesTest < Minitest::Test
     pbHatchAnimation(Mon.new)
     assert_equal 1, $hatch_animation_calls
   end
+
+  def test_turned_off_in_the_settings_the_incubator_menu_is_the_games
+    with_setting(:incubator, false) { assert_equal 2, incubator_menu(2) }
+    assert_equal [["Wait for Egg", "Hatch Eggs", "Cancel"], 3], Kernel.shown.last
+  end
 end

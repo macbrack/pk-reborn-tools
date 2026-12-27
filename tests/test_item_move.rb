@@ -253,4 +253,17 @@ class ItemMoveTest < Minitest::Test
     assert screen.pbConfirm("Exit from the Box?")
     assert_equal [["Exit from the Box?", %w[Yes No]]], screen.asked
   end
+
+  def test_turned_off_in_the_settings_the_menu_is_the_games
+    with_setting(:item_move, false) do
+      scene, = open_menu(@party, 0, [], 0)
+      assert_equal [["Use", "Give", "Take", "Cancel"]], scene.shown
+    end
+  end
+
+  def test_turned_off_in_the_settings_the_pc_asks_the_games_own_question
+    screen = with_setting(:item_move, false) { box([], [0]) }
+    assert_equal [["Take this Berry?", %w[Yes No]]], screen.asked
+    assert_equal :BERRY, screen.taken
+  end
 end

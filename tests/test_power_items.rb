@@ -1,4 +1,5 @@
 require_relative 'support/game'
+require 'tmpdir'
 
 $PokemonGlobal = nil
 class PokemonGlobalMetadata; end
@@ -46,6 +47,15 @@ load_mod('zzzz_power_items')
 class PowerItemsTest < Minitest::Test
   def setup
     $PokemonGlobal = PokemonGlobalMetadata.new
+    @home = Dir.pwd
+    @dir = Dir.mktmpdir
+    Dir.chdir(@dir)
+    RebornSettings.reload
+  end
+
+  def teardown
+    Dir.chdir(@home)
+    FileUtils.rm_rf(@dir)
   end
 
   def gain(item, yields: [0, 0, 1, 0, 0, 0], ev: [0] * 6, pokerus: 0)
@@ -61,10 +71,10 @@ class PowerItemsTest < Minitest::Test
   end
 
   def test_each_power_item_gives_the_chosen_amount_to_its_own_stat
-    PowerItems.amount = 100
+    PowerItems.amount = 96   # only the Bag's choices are kept
     PowerItems::STAT.each do |item, stat|
       mon, = gain(item)
-      assert_equal Array.new(6) { |k| k == stat ? 100 : 0 }, mon.ev, item.to_s
+      assert_equal Array.new(6) { |k| k == stat ? 96 : 0 }, mon.ev, item.to_s
     end
   end
 
@@ -127,6 +137,45 @@ class PowerItemsTest < Minitest::Test
   def test_other_menu_answers_pass_through
     scene = PokemonBag_Scene.new(:POWERANKLET).answers(0)
     assert_equal 0, scene.pbShowCommands("x", ["Give", "Cancel"])
+  end
+
+  def test_the_amount_is_kept_for_every_save
+    PowerItems.amount = 64
+    assert_equal "power_items = 64", File.readlines(RebornSettings::FILE).last.strip
+    RebornSettings.reload
+    $PokemonGlobal = PokemonGlobalMetadata.new   # another save
+    assert_equal 64, PowerItems.amount
+  end
+
+  def test_turned_off_the_game_gives_its_32_and_the_bag_has_no_ev_boost
+    RebornSettings.set(:power_items, false)
+    mon, = gain(:POWERBRACER)
+    assert_equal [0, 32, 0, 0, 0, 0], mon.ev
+    scene = PokemonBag_Scene.new(:POWERBRACER).answers(0)
+    scene.pbShowCommands("x", ["Use", "Give", "Cancel"])
+    assert_equal ["Use", "Give", "Cancel"], scene.shown[0][1]
+  end
+
+  def test_an_amount_an_older_save_chose_becomes_the_setting
+    $PokemonGlobal.power_item_ev = 128
+    mon, = gain(:POWERBRACER)
+    assert_equal 128, mon.ev[1]
+    assert RebornSettings.chosen?(:power_items)
+    RebornSettings.reload
+    $PokemonGlobal = PokemonGlobalMetadata.new
+    assert_equal 128, PowerItems.amount, "written to the settings file"
+  end
+
+  def test_a_setting_already_chosen_wins_over_an_older_save
+    PowerItems.amount = 16
+    $PokemonGlobal.power_item_ev = 128
+    assert_equal 16, PowerItems.amount
+  end
+
+  def test_choosing_32_in_the_bag_replaces_an_older_saves_amount
+    $PokemonGlobal.power_item_ev = 128
+    PowerItems.amount = 32
+    assert_equal 32, PowerItems.amount
   end
 
   def test_a_soft_reset_does_not_loop

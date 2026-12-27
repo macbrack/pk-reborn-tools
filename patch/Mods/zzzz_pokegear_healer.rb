@@ -38,5 +38,6 @@ module PokegearHealer
   end
 end
 
+RebornSettings.add(:healer, "Pokégear Healer", "A Heal Party button in the Pokégear while you carry the Remote PC.")
 RebornPokegear.add(:healer, PokegearHealer::LABEL,
-                   shown: -> { PokegearHealer.available? }, open: ->(_index) { PokegearHealer.heal_party })
+                   shown: -> { RebornSettings.on?(:healer) && PokegearHealer.available? }, open: ->(_index) { PokegearHealer.heal_party })

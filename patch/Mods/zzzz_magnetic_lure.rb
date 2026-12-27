@@ -39,8 +39,11 @@ end
 
 # Tier 2 and 4 are the game's own lure: once no drafted species there is uncaught, its uncaught pick can only find
 # an undrafted one, and it returns nil (the normal odds) when everything is caught.
+RebornSettings.add(:magnetic_lure, "Magnetic Lure", "With a draft linked, the lure pulls in drafted Pokémon first.")
+
 RebornHook.around('PokemonEncounters', :pbForceEncounterUncapturedPkmn, :magnetic_lure) do |game, encounters, chances|
-  next game.call(encounters, chances) unless pbShouldFilterKnownPkmnFromEncounter? && RebornDraft.in_force?
+  next game.call(encounters, chances) unless RebornSettings.on?(:magnetic_lure) &&
+                                             pbShouldFilterKnownPkmnFromEncounter? && RebornDraft.in_force?
   drafted, odds = MagneticLure.drafted(self, encounters, chances)
   entry = pbFilterKnownPkmnFromEncounter(odds, drafted) unless drafted.empty?
   next [entry[0], pbGetEncounterLevel(entry)] if entry

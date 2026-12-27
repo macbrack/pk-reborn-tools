@@ -16,7 +16,8 @@
 # shot a wild Pokémon, the Pokémon Center nurse now and then mentions the maniac out there shooting wild Pokémon.
 #
 # The Gun is never written into a save, so a save made with this mod still loads without it. The mod puts the Gun back
-# in the Bag whenever the Bag opens, and a new game or an old save gets it the same way.
+# in the Bag whenever the Bag opens, and a new game or an old save gets it the same way. Turned off in Reborn Tools
+# Settings, the Bag takes it out instead and the nurse says nothing; a Pokémon shot before keeps its wound.
 
 module Gun
   ITEM = :GUN
@@ -62,11 +63,22 @@ module Gun
       $cache.items[ITEM] ||= ItemData.new(ITEM, DATA.dup) if $cache && $cache.items
     end
 
-    # Puts the Gun in the Bag unless it is already there.
+    def on?
+      RebornSettings.on?(:gun)
+    end
+
+    # Puts the Gun in the Bag unless it is already there; turned off, takes it out.
     def give(bag)
       return unless bag
+      return take(bag) unless on?
       register
       bag.pbStoreItem(ITEM) if bag.pbQuantity(ITEM) <= 0
+    end
+
+    def take(bag)
+      bag.pockets.each { |pocket| pocket.delete(ITEM) }
+      bag.contents.delete(ITEM)
+      [bag.registeredItems, bag.favoriteItems].each { |list| list && list.delete(ITEM) }
     end
 
     # Runs the block without the Gun in the Bag, so what it writes holds none, then puts everything back as it was.
@@ -75,9 +87,7 @@ module Gun
       return yield unless bag && bag.pbQuantity(ITEM) > 0
       kept = { pockets: bag.pockets.map { |pocket| pocket.index(ITEM) }, qty: bag.contents[ITEM],
                lists: [bag.registeredItems, bag.favoriteItems].map { |list| list && list.index(ITEM) } }
-      bag.pockets.each { |pocket| pocket.delete(ITEM) }
-      bag.contents.delete(ITEM)
-      [bag.registeredItems, bag.favoriteItems].each { |list| list && list.delete(ITEM) }
+      take(bag)
       yield
     ensure
       restore(bag, kept) if kept
@@ -214,7 +224,7 @@ module Gun
 
     # At a Pokémon Center, right after the party is healed.
     def nurse_line
-      return unless shots_fired > 0 && rand(NURSE_ODDS) == 0
+      return unless on? && shots_fired > 0 && rand(NURSE_ODDS) == 0
       Kernel.pbMessage(NURSE_LINES.sample)
     end
 
@@ -235,6 +245,8 @@ end
 
 # How many wild Pokémon the player has shot (the nurse remembers).
 PokemonGlobalMetadata.class_eval { attr_accessor :gun_shots }
+
+RebornSettings.add(:gun, "Gun", "A free Gun in Key Items that weakens wandering wild Pokémon.")
 
 Gun.register
 

@@ -269,6 +269,12 @@ class AreaEncountersTest < Minitest::Test
   end
 
   # A legendary's room or a house with one Pokémon standing in it has no encounter tables, only the static one.
+  def test_turned_off_in_the_settings_there_is_no_static_page
+    $game_map.events[1] = static("pbWildBattle(:PYUKUMUKU,32)", "pkmn_pyukumuku", x: 12)
+    with_setting(:encounter_statics, false) { assert_empty pages }
+    refute_empty pages
+  end
+
   def test_a_static_shows_on_a_map_without_encounter_data
     $cache.mapdata.clear
     $game_map.events[1] = static("pbWildBattle(:REGICE,45)", "pkmn_regice")
@@ -350,5 +356,10 @@ class PokegearButtonsTest < Minitest::Test
     scene.sprites["command_window"].index = 0
     scene.checkChoice
     assert $base_called
+  end
+
+  def test_turned_off_in_the_settings_there_is_no_button
+    with_setting(:encounters, false) { refute RebornPokegear.shown.map(&:first).include?("Encounters") }
+    assert_includes RebornPokegear.shown.map(&:first), "Encounters"
   end
 end

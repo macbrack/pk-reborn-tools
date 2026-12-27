@@ -219,4 +219,9 @@ class BadgeUnlocksTest < Minitest::Test
     assert_empty view.rows
     assert_match(/missing/, view.empty)
   end
+
+  def test_turned_off_in_the_settings_there_is_no_button
+    with_setting(:unlocks, false) { refute_includes RebornPokegear.shown.map(&:first), "Unlocks" }
+    assert_includes RebornPokegear.shown.map(&:first), "Unlocks"
+  end
 end

@@ -22,3 +22,11 @@ class Switches
   def [](k); @h[k]; end
   def []=(k, v); @h[k] = v; end
 end
+
+# Runs the block with one of the pack's settings (RebornSettings) chosen, then back at every default.
+def with_setting(tag, value)
+  RebornSettings.set(tag, value)
+  yield
+ensure
+  RebornSettings.reload
+end

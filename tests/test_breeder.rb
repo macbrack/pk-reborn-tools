@@ -393,4 +393,17 @@ class BreederTest < Minitest::Test
     map.setup(38)
     assert_equal 1, map.events.values.count { |e| e.event.name == 'The Breeder' }
   end
+
+  def test_turned_off_in_the_settings_he_is_gone_but_his_ditto_still_wont_battle
+    with_setting(:breeder, false) do
+      map = grand_hall
+      map.setup(38)
+      assert_equal [1, 66], map.events.keys
+      $said.clear
+      Breeder.talk
+      assert_empty $said, 'a man left on the map from a save says nothing'
+      battle = PokeBattle_Battle.new([@pal, breeder])
+      refute battle.pbCanSwitchLax?(0, 1, false)
+    end
+  end
 end

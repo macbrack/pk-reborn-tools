@@ -121,8 +121,11 @@ module ItemMove
   end
 end
 
+RebornSettings.add(:item_move, "Item Move", "Move in the party's and PC's Item menus: pass a held item on.")
+
 # Remembers which Pokémon the Item menu is for. The scene below only sees the list of commands.
 RebornHook.around('PokemonScreen', :itemMenu, :item_move) do |game, id, pkmn|
+  next game.call(id, pkmn) unless RebornSettings.on?(:item_move)
   scene = @scene
   party = @party
   ItemMove.screen = {
@@ -161,6 +164,7 @@ end
 # The PC's Item command on a Pokémon that holds something asks "Take this X?" (Yes/No). While that one question is
 # open it becomes Take / Move / Cancel; the game's own Take code still runs on Take.
 RebornHook.around('PokemonStorageScreen', :pbItem, :item_move) do |game, selected, heldpoke|
+  next game.call(selected, heldpoke) unless RebornSettings.on?(:item_move)
   pokemon = heldpoke || @storage[selected[0], selected[1]]
   ItemMove.box = { screen: self, pokemon: pokemon }
   begin
