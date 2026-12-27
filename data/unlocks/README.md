@@ -54,8 +54,9 @@ Hand-kept fixes, each a row the tool can't work out:
   quest only once its variable is above 0 and until it reaches its done value (`Done` overrides the highest the game
   sets), so nothing is given away. `Count` = yes makes it a tally instead (the Department Store stickers): one step
   with every event that adds one, the arrow skipping givers past the page that gave theirs, and the line showing how
-  many of the highest count the game tests for. An add an event does once on a page that stays (inside a branch on
-  its own self switch, like the elevator counting the Membership Card) is left out, since the arrow goes by pages.
-  `Note` adds a line. Left out on purpose: KanayaQuest (the Grand Hall's tiers), DexQuest (a Pokédex count),
+  many of the highest count the game tests for. A quest can need more than one row (the police quest's officers,
+  then its Growlithe). Wherever several events each add their part, the step carries a needle so the arrow skips
+  those already done (including a gift given once inside a branch, which leaves its page as it was); an invisible
+  event used with the action button is marked so the arrow leads to its area only. `Note` adds a line. Left out on purpose: KanayaQuest (the Grand Hall's tiers), DexQuest (a Pokédex count),
   AggronQuest (nothing sets it), REMOVED Stickers, Legendary Tier Tracker, and small story side bits.
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).

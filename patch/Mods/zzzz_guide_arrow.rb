@@ -32,7 +32,8 @@ module GuideArrow
   GOT_FRAMES = 120    # how long "got it" stays up
   NEAR = 10           # steps from a hidden target that count as its area
 
-  # A target: the name the top line shows, the [map, event] spots that have it, the text a page that hands it over
+  # A target: the name the top line shows, the [map, event] spots that have it (a third `true` leads only to the area
+  # around that one, for something with nothing to see), the text a page that hands it over
   # holds (so a used-up ball or gift is skipped; nil for one that never runs out, like a shop or a tutor), and the item
   # whose arrival in the bag ends it; `near` leads only to the area around it, for what's meant to be searched for (a
   # hidden item, a quest step); `done`, asked each time an event has run, ends it when true (a quest step moved on).
@@ -306,11 +307,11 @@ module GuideArrow
     # tile within NEAR steps of it (:near).
     def goal_nodes
       goals = {}
-      (@target.spots || []).each do |map_id, event_id|
+      (@target.spots || []).each do |map_id, event_id, near|
         area = area(map_id)
         ev = area && area.events.find { |e| e.id == event_id }
         next unless ev && live?(area, ev)
-        if @target.near || ev.name == "HiddenItem"
+        if @target.near || near || ev.name == "HiddenItem"
           (-NEAR..NEAR).each do |dy|
             span = NEAR - dy.abs
             (-span..span).each do |dx|
@@ -326,7 +327,9 @@ module GuideArrow
     end
 
     # Whether the event still hands the target over: it has a page now, and not one after every page that gives it
-    # (a ball's taken page, a gift's done page).
+    # (a ball's taken page, a gift's done page). On the last page that gives it, only while the giving command is in
+    # reach of the branches it can read: a gift handed over once inside "switch X is off" (or its own self switch),
+    # which then turns X on, leaves the page as it was.
     def live?(area, ev)
       return false unless ev.list
       return true unless @target.needle
@@ -334,18 +337,40 @@ module GuideArrow
       giving = pages.each_index.select { |i| page_text(pages[i]).include?(@target.needle) }
       return true if giving.empty?
       now = live_page(area.id, ev)
-      now ? now <= giving.max : false
+      return false unless now && now <= giving.max
+      now < giving.max || gives_now?(area, ev, pages[now])
+    end
+
+    # Whether a command holding the needle runs on the page as things stand. A branch it can't read counts both ways.
+    def gives_now?(area, ev, page)
+      script = Script.new(self, area, ev, nil)
+      taken = {}
+      closed = []   # the indents of branches whose body can't run now
+      page.list.each do |c|
+        closed.reject! { |indent| indent >= c.indent }
+        next unless closed.empty?
+        return true if command_text(c).to_s.include?(@target.needle)
+        case c.code
+        when 111
+          taken[c.indent] = script.holds?(c.parameters)
+          closed << c.indent if taken[c.indent] == false
+        when 411 then closed << c.indent if taken[c.indent]
+        end
+      end
+      false
     end
 
     # A page's scripts, with each Control Variables command written as the script it equals, so a needle can name a
     # variable a page changes ("$game_variables[175]": a Department Store sticker's giver).
     def page_text(page)
-      page.list.filter_map do |c|
-        if c.code == 355 || c.code == 655 then c.parameters[0].to_s
-        elsif c.code == 111 && c.parameters[0] == 12 then c.parameters[1].to_s
-        elsif c.code == 122 then (c.parameters[0]..c.parameters[1]).map { |v| "$game_variables[#{v}]" }.join("\n")
-        end
-      end.join("\n")
+      page.list.filter_map { |c| command_text(c) }.join("\n")
+    end
+
+    def command_text(c)
+      if c.code == 355 || c.code == 655 then c.parameters[0].to_s
+      elsif c.code == 111 && c.parameters[0] == 12 then c.parameters[1].to_s
+      elsif c.code == 122 then (c.parameters[0]..c.parameters[1]).map { |v| "$game_variables[#{v}]" }.join("\n")
+      end
     end
 
     # Each move from a tile: its node, its cost in steps and the way it leaves.
@@ -602,6 +627,11 @@ module GuideArrow
       @area = area
       @ev = ev
       @dir = dir
+    end
+
+    # A conditional branch's result as things stand, or nil when it can't be read (the player's facing among them).
+    def holds?(params)
+      params[0] == 6 ? nil : condition(params, nil, {})
     end
 
     # Every way the event can end: [map or nil for this one, x, y] where it leaves the player, :erased, :unknown for a

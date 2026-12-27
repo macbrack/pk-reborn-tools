@@ -258,13 +258,15 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [:variable, 56, 'Episode 2', 11], variable.first(4)   # 9 is the last set; two monitors carry it to 11
     assert_equal [
       [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 5]], false],
-      [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6]], true],   # not Big Top's, live at 3
+      [1, 'Search around Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 6, true]], true],   # not Big Top's, live at 3
       [2, 'Head to Big Top.', 'Big Top', nil, [[11, 7], [11, 8]], false],
       [4, 'Head to Big Top.', 'Big Top', nil, [[11, 8]], false],                                # 11:7 is blank from 4
       [5, 'Examine something in Big Top.', 'Big Top', nil, [[11, 8]], false],
-      [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false],   # the count-up
+      [6, 'Talk to Cain and Anna.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 20], [4, 21]], false,
+       '$game_variables[56]'],   # the count-up: the arrow skips whoever has added theirs
       [8, 'Talk to Ame in Beryl Ward.', 'Beryl Ward', 'Beryl Ward & Cemetery', [[2, 22]], false],
-      [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30], [11, 31]], true]                 # no grinding heading
+      [9, 'Search around Big Top.', 'Big Top', nil, [[11, 30, true], [11, 31, true]], true,
+       '$game_variables[56]']   # no grinding heading; each monitor, with nothing to see, leads to its area
     ], variable[4]
     assert_empty b.problems
   end
@@ -311,7 +313,7 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [:variable, 56, nil, 11, 'Keep going.'], [kind, id, title, done, note]
     assert_equal [0, 'Talk to Victoria in Beryl Ward.', 'Beryl Ward', nil, [[2, 5]], false], steps.first   # no heading
     assert_equal [[:variable, 56, nil, 4,
-                   [[0, 'Talk to whoever still has one to give.', nil, nil, [[2, 20], [4, 21], [11, 30], [11, 31]], false,
+                   [[0, 'Talk to whoever still has one to give.', nil, nil, [[2, 20], [4, 21], [11, 30, true], [11, 31, true]], false,
                      '$game_variables[56]']], nil, true]], quests[1][1]
     assert_empty b.problems
     rows = [{ 'Quest' => 'Wrong', 'Kind' => 'variable', 'Id' => '56', 'Name' => 'Police Quest' },
@@ -319,28 +321,6 @@ class UnlocksToolTest < Minitest::Test
     assert_empty(Unlocks.stub(:rows, ->(file) { file == 'quests.csv' ? rows : [] }) { b.send(:side_quests) })
     assert_equal ['quests.csv: variable 56 is "E2 Story" in the game, not "Police Quest"',
                   'quests.csv: nothing in the game adds to switch 30'], b.problems
-  end
-
-  # An add inside a branch on the event's own self switch being off runs once while its page stays (the Department
-  # Store elevator counts the Membership Card so); a tally leaves it out, since the arrow goes by pages.
-  def test_an_add_the_event_does_once_is_marked_and_left_out_of_a_tally
-    cond = Struct.new(:variable_valid, :variable_id, :variable_value, :switch1_valid, :switch1_id, :switch2_valid,
-                      :switch2_id, :self_switch_valid)
-    command = Struct.new(:code, :indent, :parameters)
-    page = Struct.new(:condition, :list, :graphic, :trigger)
-    graphic = Struct.new(:character_name, :tile_id).new('trchar001', 0)
-    plain = cond.new(false, 0, 0, false, 0, false, 0, false)
-    elevator = Struct.new(:pages).new([page.new(plain, [command.new(111, 0, [2, 'A', 1]), command.new(122, 1, [175, 175, 1, 0, 1]),
-                                                        command.new(412, 0, []), command.new(122, 0, [69, 69, 0, 1, 68])], graphic, 0)])
-    giver = Struct.new(:pages).new([page.new(plain, [command.new(122, 0, [175, 175, 1, 0, 1])], graphic, 0)])
-    game = Unlocks::Game.allocate
-    game.instance_variable_set(:@setters, [])
-    game.send(:read_setters, 2, 1, elevator)
-    game.send(:read_setters, 4, 2, giver)
-    assert_equal [[2, 1, true], [4, 2, false]], game.setters.select { |x| x.id == 175 }.map { |x| [x.map, x.event, x.once] }
-    b = story_builder
-    b.instance_variable_set(:@game, StoryGame.new.tap { |g| g.define_singleton_method(:setters) { game.setters } })
-    assert_equal [[4, 2]], b.send(:tally, :variable, 175, 11)[4][0][4]
   end
 
   # A step put on other events (a scene the player can't walk to) says the row's note there.

@@ -368,6 +368,32 @@ class GuideArrowTest < Minitest::Test
     assert_equal :gone, find([[1, 1], [1, 2]], needle: "$game_variables[175]")[0]
   end
 
+  # A gift handed over once inside "switch X is off", which then turns X on, on a page that stays (Spinel Town's
+  # Chansey sticker), or inside the event's own self switch (the Department Store elevator): used up once given.
+  def test_a_gift_given_once_in_a_branch_on_a_page_that_stays_is_used_up
+    once = lambda do |id, x, branch, mark|
+      event(id, x, 0, page([cmd(111, 0, *branch), cmd(122, 1, 175, 175, 1, 0, 1), mark, cmd(0, 1), cmd(412, 0),
+                            cmd(101, 0, "Hello again.")], graphic: "trainer"))
+    end
+    map(1, ['.........', '.........'], once.call(1, 2, [0, 92, 1], cmd(121, 1, 92, 92, 0)),
+        once.call(2, 8, [2, 'A', 1], cmd(123, 1, 'A', 0)))
+    stand(1, 0, 0)
+    spots = [[1, 1], [1, 2]]
+    assert_equal 1, steps(find(spots, needle: "$game_variables[175]"))
+    $game_switches[92] = true   # the near one has given
+    assert_equal 9, steps(find(spots, needle: "$game_variables[175]"))
+    $game_self_switches[[1, 2, 'A']] = true
+    assert_equal :gone, find(spots, needle: "$game_variables[175]")[0]
+  end
+
+  # A branch it can't read (a script) never hides a gift.
+  def test_a_gift_behind_a_branch_it_cant_read_stays
+    map(1, ['.....'], event(1, 4, 0, page([cmd(111, 0, 12, "someScript"), cmd(122, 1, 175, 175, 1, 0, 1), cmd(0, 1),
+                                           cmd(412, 0)], graphic: "trainer")))
+    stand(1, 0, 0)
+    assert_equal 3, steps(find([[1, 1]], needle: "$game_variables[175]"))
+  end
+
   # ---- field moves ----
 
   def test_water_needs_surf_its_badge_and_a_pokemon_that_knows_it
@@ -441,6 +467,7 @@ class GuideArrowTest < Minitest::Test
     map(1, ['.' * 30], ball(1, 29, 0))
     stand(1, 0, 0)
     assert_equal 19, steps(find([[1, 1]], near: true))
+    assert_equal 19, steps(find([[1, 1, true]]))   # one spot marked to search for, as a quest's invisible giver
   end
 
   # ---- in game ----

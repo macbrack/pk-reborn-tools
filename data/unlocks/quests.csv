@@ -1,6 +1,7 @@
 Quest,Kind,Id,Name,Done,Count,Note
 Department Store stickers,variable,175,Department Stickers,,yes,Each sticker opens another floor of the Department Store. The arrow leads to the nearest person who still has one to give; some want a favour first.
 Police quest,variable,78,Police Quest,,,
+Police quest,variable,82,Growlithe,,,
 Furniture quest,variable,224,Furniture Quest,,,
 Sandy's quest,variable,440,SandyQuest,,,
 Route 4 hiker,variable,450,HikerR4Quest,,,

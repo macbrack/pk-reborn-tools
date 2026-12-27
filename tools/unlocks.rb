@@ -191,10 +191,9 @@ module Unlocks
     # A page that moves a switch or variable on: turns a switch on (Control Switches), or sets a variable to a number or
     # adds a number to it (Control Variables, Set or Add, Constant). `range` is the values of that variable it runs at,
     # as far as the page's condition and the Conditional Branches around it say ([low, high or nil], nil when they say
-    # nothing); `gates` the switches the page needs; `once` that it sits in a branch on the event's own self switch being
-    # off, so it runs once while the page stays (the Department Store elevator counts the Membership Card that way).
+    # nothing); `gates` the switches the page needs.
     Setter = Struct.new(:kind, :id, :value, :map, :event, :trigger, :hidden, :person, :speaker, :needs, :adds, :range,
-                        :gates, :page, :once)
+                        :gates, :page)
 
     def read_setters(map, eid, event)
       pages[[map, eid]] = (event.pages || []).map do |page|
@@ -211,14 +210,14 @@ module Unlocks
           branches.pop while branches.any? && branches.last[0] >= command.indent
           first, last, how, *rest = command.parameters
           case command.code
-          when 111 then branches << [command.indent, branch(command.parameters), first == 2 && how == 1]
-          when 411 then branches << [command.indent, nil, false]
+          when 111 then branches << [command.indent, branch(command.parameters)]
+          when 411 then branches << [command.indent, nil]
           when 121
-            (first..last).each { |sw| how == 0 ? found << [:switch, sw, 1, false, nil, branches.any? { |b| b[2] }] : turned_off[sw] << map }
+            (first..last).each { |sw| how == 0 ? found << [:switch, sw, 1, false, nil] : turned_off[sw] << map }
           when 122
             next unless rest[0] == 0 && how <= 1
             (first..last).each do |var|
-              found << [:variable, var, rest[1], how == 1, value_range(var, needs, branches), branches.any? { |b| b[2] }]
+              found << [:variable, var, rest[1], how == 1, value_range(var, needs, branches)]
             end
           end
         end
@@ -227,9 +226,9 @@ module Unlocks
         hidden = graphic.character_name.to_s.empty? && graphic.tile_id.to_i.zero?
         person = graphic.character_name.to_s.start_with?('trchar')   # Reborn's people; the rest are things
         gates = [cond.switch1_valid && cond.switch1_id, cond.switch2_valid && cond.switch2_id].select { |g| g }
-        found.uniq.each do |kind, id, value, adds, range, once|
+        found.uniq.each do |kind, id, value, adds, range|
           @setters << Setter.new(kind, id, value, map, eid, page.trigger, hidden, person, speaker(page.list), needs,
-                                 adds, range, gates, index, once)
+                                 adds, range, gates, index)
         end
       end
     end
@@ -736,20 +735,16 @@ module Unlocks
     end
 
     # A tally (the Department Store stickers): every event that adds one, in one step whose arrow skips those that
-    # have given theirs (the needle is how the arrow names a page that changes the variable); done at the highest
-    # count the game tests for. An add the event does once on a page that stays is left out: the arrow, which goes by
-    # pages, would keep leading back to it.
+    # have given theirs (the needle names the variable the giving command changes); done at the highest count the game
+    # tests for.
     def tally(kind, id, fixed)
-      adds = @game.setters.select do |s|
-        s.kind == kind && s.id == id && s.adds && !s.once && story_map?(s.map) && !@game.region?(s.map)
-      end
+      adds = @game.setters.select { |s| s.kind == kind && s.id == id && s.adds && story_map?(s.map) && !@game.region?(s.map) }
       if adds.empty?
         @problems << "quests.csv: nothing in the game adds to #{kind} #{id}"
         return nil
       end
       done = fixed || @game.tested(id).max
-      spots = adds.map { |s| [s.map, s.event] }.uniq
-      [kind, id, nil, done, [[0, 'Talk to whoever still has one to give.', nil, nil, spots, false, "$game_variables[#{id}]"]]]
+      [kind, id, nil, done, [[0, 'Talk to whoever still has one to give.', nil, nil, spots(adds), false, needle(kind, id)]]]
     end
 
     # `At` ("357:2 357:37") puts a switch's step on other events, saying the note: where the player goes when what
@@ -880,7 +875,20 @@ module Unlocks
              else "Head to #{place}."
              end
       near = rank.call(best) == 3 || (rank.call(best) == 1 && best.hidden)
-      [text, place, heading(headings, place), picks.map { |s| [s.map, s.event] }.uniq, near]
+      step = [text, place, heading(headings, place), spots(picks), near]
+      count_up ? step << needle(best.kind, best.id) : step
+    end
+
+    # Each setter's [map, event], with `true` after it for something to search for: nothing to see, used with the
+    # action button (the arrow leads to its area only). A scene that starts as the player walks in stays exact.
+    def spots(setters)
+      setters.map { |s| s.hidden && s.trigger.zero? ? [s.map, s.event, true] : [s.map, s.event] }.uniq
+    end
+
+    # How the arrow names a page that changes the variable, so it skips an event that has done its part (one of several
+    # people to talk to, a sticker given). A switch needs none: its step ends when it turns on.
+    def needle(kind, id)
+      kind == :variable ? "$game_variables[#{id}]" : nil
     end
 
     # The walkthrough's heading for a place in its episode: the one named for it, else the only one that holds its
