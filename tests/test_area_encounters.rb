@@ -100,7 +100,7 @@ class AreaEncountersTest < Minitest::Test
 
   def test_each_time_of_day_table_is_a_page_with_its_hours_and_the_current_one_marked
     grass(Land: GRASS, LandMorning: { BUNEARY: [[100, 5, 5]] }, LandNight: { HOOTHOOT: [[100, 5, 5]] })
-    assert_equal [["Walking: Night", "20:00-6:00", false], ["Walking: Morning (now)", "6:00-12:00", true],
+    assert_equal [["Walking: Morning (now)", "6:00-12:00", true], ["Walking: Night", "20:00-6:00", false],
                   ["Walking: Other times", "12:00-20:00", false]],
                  pages.map { |p| [p.title, p.note, p.now] }
   end
@@ -108,7 +108,7 @@ class AreaEncountersTest < Minitest::Test
   def test_a_time_table_that_covers_every_hour_is_one_page_without_hours
     $now = Time.local(2026, 12, 27, 22)
     grass(LandDay: GRASS, LandNight: GRASS)
-    assert_equal [["Walking: Night (now)", "20:00-6:00"], ["Walking: Day", "6:00-20:00"]], pages.map { |p| [p.title, p.note] }
+    assert_equal [["Walking: Day", "6:00-20:00"], ["Walking: Night (now)", "20:00-6:00"]], pages.map { |p| [p.title, p.note] }
   end
 
   def test_no_walking_page_off_the_grass_or_with_wild_battles_off_or_a_zero_rate
@@ -167,7 +167,13 @@ class AreaEncountersTest < Minitest::Test
                            GROWLITHE: Mon.new("proc { rand(2) }"), BROKEN: Mon.new("proc { @battle.FE }"))
     grass(LandDay: { LYCANROC: [[50, 5, 5]], GROWLITHE: [[30, 5, 5]], BROKEN: [[20, 5, 5]] },
           LandNight: { LYCANROC: [[100, 5, 5]] })
-    assert_equal [[1], [0, 0, 0]], pages.map { |p| p.entries.map(&:form) }
+    assert_equal [[0, 0, 0], [1]], pages.map { |p| p.entries.map(&:form) }
+  end
+
+  # Some of Reborn's tables add up to more or less than 100; the game draws from their own total.
+  def test_chances_are_shares_of_the_tables_total
+    grass(Land: { PIDGEY: [[60, 2, 4]], RATTATA: [[50, 2, 3]] })
+    assert_equal [54.5, 45.5], pages.first.entries.map { |e| e.chance.round(1) }
   end
 
   def test_spans_join_across_midnight

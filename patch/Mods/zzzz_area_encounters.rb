@@ -16,7 +16,7 @@ module AreaEncounters
 
   # One list on the screen. `now` marks the walking table in force at this hour.
   Page = Struct.new(:title, :note, :now, :entries)
-  # One species in a table: its form (for the icon), its level range and its chance in percent.
+  # One species in a table: its form (for the icon), its level range and its chance in percent (a Float).
   Entry = Struct.new(:species, :form, :min, :max, :chance)
 
   # A species' wild form as the game picks it (its OnCreation code), as of `time`. Random picks show the first form.
@@ -63,7 +63,7 @@ module AreaEncounters
       return [page(map, current, "Surfing", nil, now, now: true)] if current == :Water
       return [page(map, current, "Cave", nil, now, now: true)] if current == :Cave
       hours = (0...24).group_by { |hour| step_type(map, at_hour(now, hour)) }
-      hours.map do |type, list|
+      hours.sort_by { |type, _| TIMES.keys.index(type) || TIMES.size }.map do |type, list|
         label = TIMES[type] || (hours.size == 1 ? nil : "Other times")
         title = label ? "Walking: #{label}" : "Walking"
         title += " (now)" if type == current && hours.size > 1
@@ -107,11 +107,13 @@ module AreaEncounters
       Page.new(title, note, now, entries(table, time))
     end
 
-    # One entry per species: its slots' chances added up and their level ranges joined. Likeliest first.
+    # One entry per species: its slots' chances added up and their level ranges joined. Likeliest first. The game
+    # draws from the table's own total, which some tables leave off 100, so the chance is a share of that total.
     def entries(table, time)
+      total = table.values.flatten(1).sum { |s| s[0] }.to_f
       list = table.map do |species, slots|
         Entry.new(species, form_of(species, time), slots.map { |s| s[1] }.min, slots.map { |s| s[2] }.max,
-                  slots.sum { |s| s[0] })
+                  slots.sum { |s| s[0] } * 100 / total)
       end
       list.each_with_index.sort_by { |e, i| [-e.chance, i] }.map(&:first)
     end
@@ -146,9 +148,9 @@ class Scene_AreaEncounters
   COLUMNS = 6
   ROWS = 3
   CELL_W = 84
-  CELL_H = 102
+  CELL_H = 98
   GRID_X = 4
-  GRID_Y = 72
+  GRID_Y = 66
   WHITE = Color.new(248, 248, 248)
   SHADOW = Color.new(40, 40, 40)
   GOLD = Color.new(248, 208, 80)
@@ -240,7 +242,8 @@ class Scene_AreaEncounters
       levels = entry.min == entry.max ? _INTL("Lv. {1}", entry.min) : _INTL("Lv. {1}-{2}", entry.min, entry.max)
       small << [getMonName(entry.species, entry.form), middle, y + 56, 2, WHITE, SHADOW]
       small << [levels, middle, y + 72, 2, WHITE, SHADOW]
-      small << [_INTL("{1}%", entry.chance), middle, y + 86, 2, GOLD, SHADOW]
+      chance = entry.chance < 1 ? _INTL("<1%") : _INTL("{1}%", entry.chance.round)
+      small << [chance, middle, y + 86, 2, GOLD, SHADOW]
     end
     small << [_INTL("More below"), Graphics.width / 2, Graphics.height - 18, 2, GOLD, SHADOW] if @row < last_row
     pbDrawTextPositions(bitmap, small)
