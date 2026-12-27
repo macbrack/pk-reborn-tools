@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1 - 2026-12-27
+- Encounters in the Pokégear now shows a page for every way to meet Pokémon on the map (each time of day, surfing, each rod, Headbutt, Rock Smash), not only the ones that work from where you stand. The ones that apply right now are marked.
+- The page counter no longer overlaps the Pokégear's BACK badge.
+
 ## 1.10.0 - 2026-12-27
 - New **Encounters** button in the Pokégear: every wild Pokémon you can meet from the spot you're standing on, with its icon, level range and chance. Walking and surfing come first, each time-of-day table on its own page with its hours (the one in force now is marked); facing water adds the Old, Good and Super Rod, and facing a Headbutt tree or a Rock Smash rock adds those.
 - A full Pokégear (Field Notes, PULSE Dex and the pack's buttons) now fits on screen.
