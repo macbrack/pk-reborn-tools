@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.16.0 - 2026-12-27
+- New **Reborn Tools Settings** on the title screen, below Options: turn each tool on or off, set the Candy Multiplier (Off, 2x to 100x) and the EVs Power items give (Off, 4 to 256). Your choices count for every save.
+- The EV Boost amount is now the same for every save; an older save's amount carries over the first time you play it.
+
 ## 1.15.0 - 2026-12-27
 - Item Move now works in the PC too: Item on a Pokémon holding something offers Take / Move / Cancel, and you pick the other Pokémon in any box or the party.
 
