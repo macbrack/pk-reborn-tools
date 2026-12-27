@@ -327,9 +327,9 @@ module GuideArrow
     end
 
     # Whether the event still hands the target over: it has a page now, and not one after every page that gives it
-    # (a ball's taken page, a gift's done page). On the last page that gives it, only while the giving command is in
-    # reach of the branches it can read: a gift handed over once inside "switch X is off" (or its own self switch),
-    # which then turns X on, leaves the page as it was.
+    # (a ball's taken page, a gift's done page). On the last page that gives it, not once a one-time gift there is
+    # done: one inside "switch X is off" (or the event's own self switch) whose branch turns X on, leaving the page as
+    # it was (Spinel Town's Chansey sticker, the Department Store elevator).
     def live?(area, ev)
       return false unless ev.list
       return true unless @target.needle
@@ -338,26 +338,33 @@ module GuideArrow
       return true if giving.empty?
       now = live_page(area.id, ev)
       return false unless now && now <= giving.max
-      now < giving.max || gives_now?(area, ev, pages[now])
+      now < giving.max || gives_now?(area, ev, pages[now].list)
     end
 
-    # Whether a command holding the needle runs on the page as things stand. A branch it can't read counts both ways.
-    def gives_now?(area, ev, page)
-      script = Script.new(self, area, ev, nil)
-      taken = {}
-      closed = []   # the indents of branches whose body can't run now
-      page.list.each do |c|
+    # Whether a command holding the needle can still run on the page: every command counts but those inside a
+    # one-time branch that has run. Any other branch counts as open (a choice, a battle or the page itself may change
+    # what it tests before it's reached).
+    def gives_now?(area, ev, list)
+      closed = []   # the indents of one-time branches already used
+      list.each_with_index do |c, index|
         closed.reject! { |indent| indent >= c.indent }
         next unless closed.empty?
         return true if command_text(c).to_s.include?(@target.needle)
-        case c.code
-        when 111
-          taken[c.indent] = script.holds?(c.parameters)
-          closed << c.indent if taken[c.indent] == false
-        when 411 then closed << c.indent if taken[c.indent]
-        end
+        closed << c.indent if c.code == 111 && used_once?(area, ev, list, index)
       end
       false
+    end
+
+    # A branch on a switch or the event's own self switch being off, whose body turns it on, once it's on.
+    def used_once?(area, ev, list, index)
+      kind, id, off = list[index].parameters
+      return false unless off == 1 && [0, 2].include?(kind)
+      body = list[(index + 1)..].take_while { |c| c.indent > list[index].indent }
+      if kind == 0
+        $game_switches[id] && body.any? { |c| c.code == 121 && c.parameters[2] == 0 && (c.parameters[0]..c.parameters[1]).include?(id) }
+      else
+        $game_self_switches[[area.id, ev.id, id]] == true && body.any? { |c| c.code == 123 && c.parameters == [id, 0] }
+      end
     end
 
     # A page's scripts, with each Control Variables command written as the script it equals, so a needle can name a
@@ -627,11 +634,6 @@ module GuideArrow
       @area = area
       @ev = ev
       @dir = dir
-    end
-
-    # A conditional branch's result as things stand, or nil when it can't be read (the player's facing among them).
-    def holds?(params)
-      params[0] == 6 ? nil : condition(params, nil, {})
     end
 
     # Every way the event can end: [map or nil for this one, x, y] where it leaves the player, :erased, :unknown for a

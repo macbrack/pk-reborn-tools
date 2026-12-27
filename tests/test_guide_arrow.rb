@@ -386,12 +386,24 @@ class GuideArrowTest < Minitest::Test
     assert_equal :gone, find(spots, needle: "$game_variables[175]")[0]
   end
 
-  # A branch it can't read (a script) never hides a gift.
-  def test_a_gift_behind_a_branch_it_cant_read_stays
-    map(1, ['.....'], event(1, 4, 0, page([cmd(111, 0, 12, "someScript"), cmd(122, 1, 175, 175, 1, 0, 1), cmd(0, 1),
-                                           cmd(412, 0)], graphic: "trainer")))
-    stand(1, 0, 0)
-    assert_equal 3, steps(find([[1, 1]], needle: "$game_variables[175]"))
+  # Any other branch never hides a gift: what it tests may change before it's reached (a choice, a Pokémon picked, a
+  # battle won) or wants something the player can still get (Blast Powder for a rock mined once).
+  def test_other_branches_never_hide_a_gift
+    mint = [cmd(101, 0, "Your favourite Nature? \\ch[62,-1,Hardy ,Adamant ]"), cmd(111, 0, 1, 62, 0, 1, 0),
+            cmd(111, 1, 12, "Kernel.pbReceiveItem(:ADAMANTMINT)"), cmd(412, 1), cmd(123, 1, 'A', 0), cmd(412, 0)]
+    trade = [cmd(355, 0, "pbChoosePokemon(1,2)"), cmd(111, 0, 1, 1, 0, -1, 0), cmd(101, 1, "Oh well"), cmd(411, 0),
+             cmd(355, 1, "pbStartTrade($game_variables[1],:MUNNA,'a','b')"), cmd(412, 0)]
+    battle = [cmd(111, 0, 1, 117, 0, 1, 0), cmd(123, 1, 'A', 0), cmd(412, 0),
+              cmd(111, 0, 2, 'A', 0), cmd(122, 1, 586, 586, 1, 0, 1), cmd(412, 0)]
+    rock = [cmd(111, 0, 12, "$PokemonBag.pbQuantity(:BLASTPOWDER)>0"), cmd(355, 1, "pbMiningGame"), cmd(123, 1, 'B', 0),
+            cmd(412, 0)]
+    [[mint, ":ADAMANTMINT"], [trade, "pbStartTrade"], [battle, "$game_variables[586]"], [rock, "pbMiningGame"]].each do |list, needle|
+      map(1, ['.....'], event(1, 4, 0, page(list, graphic: "trainer"), page([], self_switch: 'B')))
+      stand(1, 0, 0)
+      $game_variables[62] = -1
+      $game_variables[1] = -1
+      assert_equal 3, steps(find([[1, 1]], needle: needle)), needle
+    end
   end
 
   # ---- field moves ----

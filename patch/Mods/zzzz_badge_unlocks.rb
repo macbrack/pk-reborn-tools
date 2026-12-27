@@ -43,11 +43,15 @@ module BadgeUnlocks
     # furthest tracker the save has started (a switch on, a variable above 0); when that one is done, at the next one's
     # first step. A tracker is done at its done value, or past it unless it has steps there (an errand the game runs
     # above it first). A step is [from value, what to do, place, walkthrough heading, spots, near, arrow needle].
-    def quest_step(trackers)
-      index = trackers.rindex { |tracker| flag(tracker) > 0 } || 0
+    # A side quest's trackers go in order instead: it's at the first one not done (the police quest's officers before
+    # its Growlithe, which the game lets the player start early).
+    def quest_step(trackers, side = false)
+      index = if side then trackers.index { |tracker| !tracker_done?(tracker) } || trackers.size - 1
+              else trackers.rindex { |tracker| flag(tracker) > 0 } || 0
+              end
       tracker = trackers[index]
       value = flag(tracker)
-      if value == tracker[3] || (value > tracker[3] && tracker[4].last[0] < tracker[3])
+      if tracker_done?(tracker)
         tracker = trackers[index + 1]
         return nil unless tracker
         value = 0
@@ -56,12 +60,17 @@ module BadgeUnlocks
       [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first, tracker[5]]
     end
 
+    def tracker_done?(tracker)
+      value = flag(tracker)
+      value == tracker[3] || (value > tracker[3] && tracker[4].last[0] < tracker[3])
+    end
+
     # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there. The main story
     # always has one; a side quest only once it's started and until it's done, so none is given away. A tally (the
     # Department Store stickers) says how many of how many instead of a place.
     def quest_rows
       data[:quests].filter_map do |name, trackers, side|
-        episode, step, note = quest_step(trackers)
+        episode, step, note = quest_step(trackers, side)
         next if side && (step.nil? || trackers.all? { |tracker| flag(tracker) <= 0 })
         next Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
         _from, todo, place, heading, spots, near, needle = step
@@ -70,7 +79,7 @@ module BadgeUnlocks
         detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
         Row.new(text: text, detail: detail, next: true,
                 way: { name: tally ? name : todo, spots: spots, needle: needle, near: near,
-                       done: -> { quest_step(trackers) != [episode, step, note] } })
+                       done: -> { quest_step(trackers, side) != [episode, step, note] } })
       end
     end
 

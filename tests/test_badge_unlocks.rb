@@ -425,6 +425,7 @@ class BadgeUnlocksTest < Minitest::Test
     assert_empty lines.call({})
     assert_equal ["Police quest: Jasper Ward"], lines.call(78 => 1)
     assert_equal ["Police quest: Beryl Library"], lines.call(78 => 5)   # the officers found, the Growlithe still to find
+    assert_equal ["Police quest: Jasper Ward"], lines.call(78 => 2, 82 => 3)   # the Growlithe found early: officers first
     assert_equal ["Department Store stickers: 3 of 11"], lines.call(175 => 3)
     assert_equal ["Cresselia quest: New World: Vanhanen Castle"], lines.call(562 => 13)
     assert_empty lines.call(562 => 14)   # done
