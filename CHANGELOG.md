@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.0 - 2026-12-27
+- The Encounters list now puts what you can meet nearby right after what you can meet where you stand: grass, water to surf or fish, and Headbutt trees or Rock Smash rocks on screen around you get pages marked "nearby", before the rest of the map.
+
 ## 1.11.0 - 2026-12-27
 - With a draft linked through the draft connector, the Encounters list marks each Pokémon: a gold check if it's drafted, a red X if not, following your Draft Checks choice in Options.
 
