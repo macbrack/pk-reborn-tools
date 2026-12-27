@@ -3,11 +3,12 @@ require 'tmpdir'
 
 # Stand-ins: the game's item and move data, names, the bag and the trainer.
 ItemData = Struct.new(:name, :flags)
-MoveData = Struct.new(:name)
+MoveData = Struct.new(:name, :type, :category, :basedamage, :accuracy, :maxpp, :desc)
 Cache = Struct.new(:items, :moves)
 def getItemName(key); $cache.items[key].name; end
 def getMoveName(key); $cache.moves[key].name; end
 def pbGetTM(key); $cache.items[key].flags[:tm]; end
+def getTypeName(type); type.to_s.capitalize; end
 class Bag; def initialize(have); @have = have; end; def pbQuantity(key); @have.include?(key) ? 1 : 0; end; end
 class Trainer
   attr_accessor :numbadges, :tutorlist
@@ -42,11 +43,11 @@ class BadgeUnlocksTest < Minitest::Test
         [0, :area, "Grand Hall", nil, nil, nil, nil],
         [1, :area, "Obsidia Ward", nil, nil, nil, nil],
         [1, :tm, :TM57, "Julia's gym", nil, nil, nil],
-        [1, :tutor, :SNORE, "OTS Move Tutor 1", "$500", nil, nil],
-        [1, :tutor, :BIND, "OTS Move Tutor 1", "$500", nil, nil],
+        [1, :tutor, :SNORE, "OTS Move Tutor 1", "$500", "Onyx Trainers' School", nil],
+        [1, :tutor, :BIND, "OTS Move Tutor 1", "$500", "Onyx Trainers' School", nil],
         [1, :item, :FIRESTONE, "The Magma Gang Route", nil, nil, "after Corey"],
         [1, :item, :ALLGENONLY, "Somewhere", nil, nil, nil],
-        [1, :shop, "Onyx Arcade", "Onyx Ward", nil, [[:FIRESTONE, 2100], ["Snover", "600 Coins"]], nil],
+        [1, :shop, "Onyx Arcade", "Onyx Ward", nil, [[:FIRESTONE, 2100], ["Snover", "600 Coins"], [:TM57, 3000]], nil],
         [1, :floor, "2F", "Grand Hall", "Sticker: shows the floor", [:LEFTOVERS], nil],
         [1, :mining, "Grand Stairway", nil, nil, 3, nil],
         [3, :item, :LEFTOVERS, "Neo Onyx Ward", nil, nil, nil],
@@ -67,7 +68,7 @@ class BadgeUnlocksTest < Minitest::Test
       { TM57: ItemData.new("TM57", { tm: :CHARGEBEAM }), TM02: ItemData.new("TM02", { tm: :DRAGONCLAW }),
         FIRESTONE: ItemData.new("Fire Stone", {}), LEFTOVERS: ItemData.new("Leftovers", {}),
         REDORB: ItemData.new("Red Orb", {}) },
-      { CHARGEBEAM: MoveData.new("Charge Beam"), DRAGONCLAW: MoveData.new("Dragon Claw"), SNORE: MoveData.new("Snore"),
+      { CHARGEBEAM: MoveData.new("Charge Beam", :ELECTRIC, :special, 50, 90, 10, "May raise Sp. Atk."), DRAGONCLAW: MoveData.new("Dragon Claw"), SNORE: MoveData.new("Snore"),
         BIND: MoveData.new("Bind"), CUT: MoveData.new("Cut"), SURF: MoveData.new("Surf") })
     $PokemonBag = Bag.new([:TM57])
     $Trainer = Trainer.new(1, [:BIND])
@@ -103,7 +104,7 @@ class BadgeUnlocksTest < Minitest::Test
     tm = category(1, "TMs").first
     assert_equal ["TM57 Charge Beam", ["Julia's gym"], true], [tm.text, tm.detail, tm.done]
     tutor = category(1, "Move tutors").first
-    assert_equal ["OTS Move Tutor 1", ["Teaches Snore, Bind"], false], [tutor.text, tutor.detail, tutor.done]
+    assert_equal ["OTS Move Tutor 1", ["Onyx Trainers' School", "Teaches Snore, Bind"], false], [tutor.text, tutor.detail, tutor.done]
     assert_equal [["Snore", false, ["$500"]], ["Bind", true, ["$500", "Already unlocked"]]],
                  tutor.goods.map { |r| [r.text, r.done, r.detail] }
     $Trainer.tutorlist << :SNORE
@@ -116,7 +117,7 @@ class BadgeUnlocksTest < Minitest::Test
 
   def test_shops_and_floors_open_their_stock_with_prices_as_the_guide_gives_them
     shop = category(1, "Shops").first
-    assert_equal ["Fire Stone - 2100", "Snover - 600 Coins"], shop.goods.map(&:text)
+    assert_equal ["Fire Stone - 2100", "Snover - 600 Coins", "TM57 - 3000"], shop.goods.map(&:text)
     floor = category(1, "Department Store").first
     assert_equal ["Department Store 2F", ["Leftovers"]], [floor.text, floor.goods.map(&:text)]
   end
@@ -167,7 +168,7 @@ class BadgeUnlocksTest < Minitest::Test
   def test_the_pokegear_has_an_unlocks_button
     scene = Scene_Pokegear.new
     scene.setup
-    assert_includes scene.instance_variable_get(:@buttons), "Unlocks"
+    assert_includes scene.instance_variable_get(:@buttons), "Guide"
   end
 
   # The screen's lists: Search, then each badge shown, the newest badge picked and the next one marked; a badge opens
@@ -175,16 +176,17 @@ class BadgeUnlocksTest < Minitest::Test
   def test_the_screen_goes_from_badges_to_categories_to_lines
     scene = Scene_BadgeUnlocks.new(4)
     view = scene.send(:badge_view)
-    assert_equal ["Search", "Before the first badge", "1: Volt Badge (Julia)", "2: Canopy Badge (Florinia)"],
+    assert_equal ["Search", "All current", "Before the first badge", "1: Volt Badge (Julia)", "2: Canopy Badge (Florinia)"],
                  view.rows.map(&:text)
-    assert_equal [2, [false, false, false, true]], [view.index, view.rows.map { |r| !!r.next }]
-    categories = scene.send(:open, view.rows[2])
+    assert_equal [3, [false, false, false, false, true]], [view.index, view.rows.map { |r| !!r.next }]
+    categories = scene.send(:open, view.rows[3])
     assert_equal "1: Volt Badge (Julia)", categories.title
     assert_equal "TMs (1)", categories.rows[3].text
     shops = scene.send(:open, categories.rows[6])
     stock = scene.send(:open, shops.rows.first)
-    assert_equal ["Onyx Arcade", 2], [stock.title, stock.rows.size]
+    assert_equal ["Onyx Arcade", 3], [stock.title, stock.rows.size]
     assert_nil scene.send(:open, stock.rows.first)
+    assert_equal "Charge Beam", scene.send(:open, stock.rows.last).title   # a TM on sale opens its move
   end
 
   def drawn_screen(view)
@@ -221,7 +223,48 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   def test_turned_off_in_the_settings_there_is_no_button
-    with_setting(:unlocks, false) { refute_includes RebornPokegear.shown.map(&:first), "Unlocks" }
-    assert_includes RebornPokegear.shown.map(&:first), "Unlocks"
+    with_setting(:unlocks, false) { refute_includes RebornPokegear.shown.map(&:first), "Guide" }
+    assert_includes RebornPokegear.shown.map(&:first), "Guide"
+  end
+
+  # "All current": every badge the player has, together, never the next one; one level cap, the one in force.
+  def test_all_current_puts_together_the_badges_the_player_has
+    $Trainer = Trainer.new(3)
+    current = BadgeUnlocks.categories(:current).to_h
+    assert_includes current["New areas"].map(&:text), "Grand Hall"
+    assert_includes current["New areas"].map(&:text), "Obsidia Ward"
+    assert_equal ["Fire Stone", "Leftovers"], current["Items"].map(&:text)
+    assert_equal ["Cut", "Surf"], current["Field moves"].map(&:text)
+    assert_equal ["Lv. 40"], current["Level cap"].map(&:text)
+    refute current.key?("Post-game")
+    $Trainer = Trainer.new(2)
+    refute_includes BadgeUnlocks.categories(:current).to_h["Items"].map(&:text), "Leftovers"   # badge 3 is next
+    $Trainer = Trainer.new(18)
+    assert_includes BadgeUnlocks.categories(:current).to_h["Items"].map(&:text), "Red Orb"
+  end
+
+  # Any move opens its details from the game's own move data: TMs, tutor moves, field moves, search results.
+  def test_a_move_opens_its_details
+    scene = Scene_BadgeUnlocks.new
+    tms = category(1, "TMs")
+    details = scene.send(:open, tms.first)
+    assert_equal "Charge Beam", details.title
+    assert_equal ["Type: Electric", "Category: Special", "Power: 50", "Accuracy: 90", "PP: 10"], details.rows.map(&:text)
+    assert_equal ["May raise Sp. Atk."], details.rows.first.detail
+    tutor = category(1, "Move tutors").first
+    assert_equal ["Onyx Trainers' School", "Teaches Snore, Bind"], tutor.detail
+    snore = scene.send(:open, scene.send(:open, tutor).rows.first)
+    assert_equal ["Snore", "Power: ---", "Category: ---"], [snore.title, snore.rows[2].text, snore.rows[1].text]
+    assert_equal "Cut", scene.send(:open, category(1, "Field moves").first).title
+    assert_equal "Charge Beam", scene.send(:open, BadgeUnlocks.search("charge").first).title
+  end
+
+  def test_a_switched_off_unlocks_setting_keeps_the_guide_off
+    File.write(RebornSettings::FILE, "unlocks = off\n")
+    RebornSettings.reload
+    refute_includes RebornPokegear.shown.map(&:first), "Guide"
+  ensure
+    File.delete(RebornSettings::FILE) if File.exist?(RebornSettings::FILE)
+    RebornSettings.reload
   end
 end

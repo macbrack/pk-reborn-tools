@@ -1,13 +1,15 @@
-# Unlocks: a Pokégear guide to what each badge opens up. Under each badge: the new areas, field moves, the level cap,
+# Guide: a Pokégear guide to what each badge opens up. Under each badge: the new areas, field moves, the level cap,
 # TMs, move tutors and their moves, items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
-# shops, Department Store floors and mining spots, plus a search over all of it.
+# shops, Department Store floors and mining spots; "All current" puts together everything the badges the player has
+# open; a search covers all of it, and any move opens its details from the game's own move data (AllGen's changes
+# included).
 #
 # Spoilers: only the badges the player has and the next one are shown or searched; the post-game once they have all
 # eighteen. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
 # time the screen opens); what the player owns, the tutor moves they've unlocked, field moves and level caps come from
-# their game.
+# their game. The file, setting and code keep the name Unlocks it first had, so a player's setting carries over.
 module BadgeUnlocks
-  LABEL = "Unlocks"
+  LABEL = "Guide"
   FILE = "patch/Data/badge_unlocks.rb"
   ALL = 18
   # A field move's badge, by the game's own setting (Scripts/Reborn/Settings.rb).
@@ -19,8 +21,9 @@ module BadgeUnlocks
 
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
-  # is); `next` the next badge; `tutor` where a tutor move is taught.
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, keyword_init: true)
+  # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move whose
+  # details the line opens.
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, keyword_init: true)
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
 
   class << self
@@ -52,7 +55,14 @@ module BadgeUnlocks
       entry.after == "post-game" ? :post : entry.badges
     end
 
+    # Whether a list for `group` holds what's under `other`: its own, or for :current every badge the player has.
+    def holds?(group, other)
+      return other == group unless group == :current
+      other == :post ? earned >= ALL : other <= earned
+    end
+
     def title(group)
+      return _INTL("All current") if group == :current
       return _INTL("Post-game") if group == :post
       return _INTL("Before the first badge") if group == 0
       badge, leader = data[:badges][group - 1]
@@ -61,6 +71,7 @@ module BadgeUnlocks
 
     # The badge's name alone, for a screen's title beside its list's name (the full title runs into BACK).
     def short(group)
+      return _INTL("All current") if group == :current
       return _INTL("Post-game") if group == :post
       return _INTL("Start") if group == 0
       data[:badges][group - 1][0]
@@ -70,20 +81,19 @@ module BadgeUnlocks
       group.is_a?(Integer) && group == earned + 1
     end
 
-    # [label, rows] for each kind the group has, in KINDS order.
+    # [label, rows] for each kind the group has, in KINDS order. :current is every badge the player has, together.
     def categories(group)
       rows = Hash.new { |h, k| h[k] = [] }
       data[:entries].each do |entry|
-        next unless group_of(entry) == group
+        next unless holds?(group, group_of(entry))
         row = row_for(entry)
         rows[entry.kind] << row if row
       end
       rows[:tutor] = tutors(rows[:tutor])
-      if group.is_a?(Integer)
-        rows[:field].concat(field_moves(group))
-        cap = level_cap(group)
-        rows[:cap] << cap if cap
-      end
+      badges = group == :current ? (1..[earned, ALL].min).to_a : [group].grep(Integer)
+      badges.each { |badge| rows[:field].concat(field_moves(badge)) }
+      cap = level_cap(group == :current ? earned : group) if group.is_a?(Integer) || group == :current
+      rows[:cap] << cap if cap
       KINDS.filter_map { |kind, label| [_INTL(label), rows[kind]] unless rows[kind].empty? }
     end
 
@@ -95,7 +105,7 @@ module BadgeUnlocks
         categories(group).flat_map do |label, rows|
           rows.select { |row| text_of(row).downcase.include?(words) }.map do |row|
             Row.new(text: row.text, detail: ["#{title(group)} · #{label}"] + row.detail, done: row.done,
-                    goods: row.goods)
+                    goods: row.goods, move: row.move)
           end
         end
       end
@@ -103,6 +113,21 @@ module BadgeUnlocks
 
     def text_of(row)
       ([row.text] + row.detail + (row.goods || []).map(&:text)).join(" ")
+    end
+
+    # A move's details as the running game has them: [label, value] lines, then its description.
+    def move_info(move)
+      data = $cache.moves[move]
+      return [[], nil] unless data
+      power = field(data, :basedamage).to_i
+      accuracy = field(data, :accuracy).to_i
+      category = field(data, :category)
+      lines = [[_INTL("Type"), type_name(field(data, :type))],
+               [_INTL("Category"), category ? _INTL(category.to_s.capitalize) : "---"],
+               [_INTL("Power"), power > 1 ? power.to_s : power == 1 ? "???" : "---"],
+               [_INTL("Accuracy"), accuracy > 0 ? accuracy.to_s : "---"],
+               [_INTL("PP"), field(data, :maxpp) ? field(data, :maxpp).to_s : "---"]]
+      [lines, field(data, :desc)]
     end
 
     private
@@ -114,12 +139,14 @@ module BadgeUnlocks
       when :tm
         move = item(entry.key) && pbGetTM(entry.key)   # the game's own lookup, which follows a randomized game
         return nil unless move && $cache.moves[move]
-        Row.new(text: "#{getItemName(entry.key)} #{getMoveName(move)}", detail: lines(entry), done: owned?(entry.key))
+        Row.new(text: "#{getItemName(entry.key)} #{getMoveName(move)}", detail: lines(entry), done: owned?(entry.key),
+                move: move)
       when :tutor
         return nil unless $cache.moves[entry.key]
         known = $Trainer && $Trainer.tutorlist ? $Trainer.tutorlist.include?(entry.key) : false
         detail = [entry.note, after_line(entry), known ? _INTL("Already unlocked") : nil].compact
-        Row.new(text: getMoveName(entry.key), detail: detail, done: known, tutor: entry.place)
+        Row.new(text: getMoveName(entry.key), detail: detail, done: known, tutor: entry.place, at: entry.extra,
+                move: entry.key)
       when :item
         return nil unless item(entry.key)
         Row.new(text: getItemName(entry.key), detail: lines(entry), done: owned?(entry.key))
@@ -140,8 +167,8 @@ module BadgeUnlocks
     # Move tutors as the player meets them: one line per tutor, which opens the moves it teaches.
     def tutors(moves)
       moves.group_by(&:tutor).map do |tutor, list|
-        Row.new(text: tutor || _INTL("Move tutor"), detail: [_INTL("Teaches {1}", list.map(&:text).join(", "))], goods: list,
-                done: list.all?(&:done))
+        detail = [list.first.at, _INTL("Teaches {1}", list.map(&:text).join(", "))].compact
+        Row.new(text: tutor || _INTL("Move tutor"), detail: detail, goods: list, done: list.all?(&:done))
       end
     end
 
@@ -155,12 +182,32 @@ module BadgeUnlocks
       list.filter_map do |key, price|
         name = key.is_a?(Symbol) ? (item(key) ? getItemName(key) : nil) : key
         next unless name
-        Row.new(text: price ? "#{name} - #{price}" : name, detail: [], done: key.is_a?(Symbol) && owned?(key))
+        Row.new(text: price ? "#{name} - #{price}" : name, detail: [], done: key.is_a?(Symbol) && owned?(key),
+                move: key.is_a?(Symbol) ? tm_move(key, name) : nil)
       end
     end
 
     def item(key)
       $cache.items[key]
+    end
+
+    # The move a TM or HM in a shop teaches (Reborn's are named "TM94", "TMX1"), or nil for any other item.
+    def tm_move(key, name)
+      return nil unless name.match?(/\ATMX?\d/)
+      move = pbGetTM(key)
+      move if move && $cache.moves[move]
+    end
+
+    # A move's value by name; nil when this game's move data has no such field.
+    def field(data, name)
+      return data.send(name) if data.respond_to?(name)
+      data.respond_to?(:get) ? data.get(name) : nil
+    end
+
+    def type_name(type)
+      return "---" unless type
+      name = respond_to?(:getTypeName, true) ? getTypeName(type) : nil
+      name.to_s.empty? ? type.to_s.capitalize : name
     end
 
     def owned?(key)
@@ -170,7 +217,7 @@ module BadgeUnlocks
     def field_moves(group)
       FIELD_MOVES.filter_map do |move, setting|
         next unless Object.const_defined?(setting) && Object.const_get(setting) == group && $cache.moves[move]
-        Row.new(text: getMoveName(move), detail: [_INTL("Usable outside battle from this badge")])
+        Row.new(text: getMoveName(move), detail: [_INTL("Usable outside battle from this badge")], move: move)
       end
     end
 
@@ -251,16 +298,19 @@ class Scene_BadgeUnlocks
 
   def badge_view
     data = BadgeUnlocks.data
-    return View.new(_INTL("Unlocks"), [], 0, 0, _INTL("The Unlocks lists are missing: install the pack again.")) unless data
+    return View.new(_INTL("Guide"), [], 0, 0, _INTL("The guide's lists are missing: install the pack again.")) unless data
     rows = [BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
-                                  open: -> { search_view })]
+                                  open: -> { search_view }),
+            BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
+                                  detail: [_INTL("Everything the badges you have open up, together")],
+                                  open: -> { category_view(:current) })]
     BadgeUnlocks.groups.each do |group|
       detail = BadgeUnlocks.next_badge?(group) ? [_INTL("Your next badge")] : []
       rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(group), detail: detail,
                                     next: BadgeUnlocks.next_badge?(group), open: -> { category_view(group) })
     end
     newest = BadgeUnlocks.groups.index([BadgeUnlocks.earned, BadgeUnlocks::ALL].min) || 0
-    view = View.new(_INTL("Unlocks"), rows, newest + 1, 0)
+    view = View.new(_INTL("Guide"), rows, newest + 2, 0)
     view.top = [view.index - Scene_BadgeUnlocks::LINES + 1, 0].max
     view
   end
@@ -274,16 +324,24 @@ class Scene_BadgeUnlocks
   end
 
   def search_view
-    query = pbEnterText(_INTL("Search unlocks"), 0, 20)
+    query = pbEnterText(_INTL("Search the guide"), 0, 20)
     return nil if query.to_s.strip.empty?
     View.new(_INTL("Search: {1}", query.strip), BadgeUnlocks.search(query), 0, 0, _INTL("Nothing found."))
   end
 
-  # The list a line opens: its own (badges, categories, search), or a shop's or floor's stock.
+  # The list a line opens: its own (badges, categories, search), a shop's or floor's stock, or a move's details.
   def open(row)
     return row.open.call if row.open
     return View.new(row.text, row.goods, 0, 0, _INTL("Nothing listed.")) if row.goods
+    return move_view(row.move) if row.move
     nil
+  end
+
+  # A move's type, category, power, accuracy and PP, one a line, its description below whichever is picked.
+  def move_view(move)
+    lines, desc = BadgeUnlocks.move_info(move)
+    rows = lines.map { |label, value| BadgeUnlocks::Row.new(text: "#{label}: #{value}", detail: [desc].compact) }
+    View.new(getMoveName(move), rows, 0, 0, _INTL("This game has no such move."))
   end
 
   def move(view, by)
@@ -313,7 +371,7 @@ class Scene_BadgeUnlocks
       color = row.next ? GOLD : (row.done ? GREY : WHITE)
       fits = bitmap.text_size(row.text).width <= ROW_W
       (fits ? text : small) << [row.text, 20, fits ? y : y + 4, 0, color, SHADOW]   # long shop names: small font
-      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods
+      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move
     end
     pbDrawTextPositions(bitmap, text)
     pbSetSmallFont(bitmap)
@@ -350,6 +408,6 @@ class Scene_BadgeUnlocks
   end
 end
 
-RebornSettings.add(:unlocks, "Badge Unlocks", "An Unlocks button in the Pokégear: what each badge opens up.")
+RebornSettings.add(:unlocks, "Guide", "A Guide button in the Pokégear: what each badge opens up, with search.")
 RebornPokegear.add(:unlocks, BadgeUnlocks::LABEL,
                    shown: -> { RebornSettings.on?(:unlocks) }, open: ->(index) { $scene = Scene_BadgeUnlocks.new(index) })

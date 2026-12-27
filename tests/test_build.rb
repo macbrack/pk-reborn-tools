@@ -9,8 +9,8 @@ class BuildTest < Minitest::Test
   def test_the_pack_keeps_the_separate_mods_file_names
     assert_equal ['patch/Data/badge_unlocks.rb', 'patch/Graphics/Icons/gun.png',
                   'patch/Graphics/Pictures/Pokegear/pokegearEncounters.png',
-                  'patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png',
-                  'patch/Graphics/Pictures/Pokegear/pokegearUnlocks.png', 'patch/Mods/zzzz_0_reborn_tools.rb',
+                  'patch/Graphics/Pictures/Pokegear/pokegearGuide.png',
+                  'patch/Graphics/Pictures/Pokegear/pokegearHeal Party.png', 'patch/Mods/zzzz_0_reborn_tools.rb',
                   'patch/Mods/zzzz_area_encounters.rb', 'patch/Mods/zzzz_badge_unlocks.rb', 'patch/Mods/zzzz_breeder.rb', 'patch/Mods/zzzz_candy_multiplier.rb',
                   'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_gun.rb',
                   'patch/Mods/zzzz_incubator_utilities.rb', 'patch/Mods/zzzz_item_move.rb', 'patch/Mods/zzzz_magnetic_lure.rb',

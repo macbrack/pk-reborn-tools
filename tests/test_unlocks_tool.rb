@@ -153,4 +153,37 @@ class UnlocksToolTest < Minitest::Test
     assert_equal 1, b.problems.size
     assert_match(%r{Onyx Arcade / Onyx arcade}, b.problems.first)
   end
+  # A made-up game whose map events teach: one tutor per event, as the walkthrough names and prices it.
+  class TutorGame < FakeGame
+    TUTORS = { 20 => ['Lapis Ward', [:WATERPLEDGE, :FIREPLEDGE]], 21 => ['Agate Circus', [:WATERPLEDGE, :FIREPLEDGE]],
+               22 => ['Apophyll Academy', [:GASTROACID, :RECYCLE]], 23 => ['Agate Circus', [:FAKEOUT]],
+               24 => ['Agate Circus', [:MACHPUNCH]] }.freeze
+    def maps
+      TUTORS.to_h do |id, (_, moves)|
+        [id, [[1, moves.map { |m| "pbMoveTutorChoose(:#{m})" }]]]
+      end
+    end
+    def map_name(id); TUTORS[id][0]; end
+    def names_up(id); [map_name(id)]; end
+    def moves_named(name); [name.upcase.gsub(/[^A-Z0-9]/, '').to_sym]; end
+  end
+
+  def test_each_tutor_is_its_own_line_and_opens_no_earlier_than_its_map
+    stall = Unlocks::Walkthrough::Stall
+    walk = Struct.new(:finds, :shops, :tutors).new([], [], [
+      stall.new(9, nil, 'Agate', 'Agate Circus Pledge Move Tutor', [['Water Pledge', '3 Blue Shards'], ['Fire Pledge', nil]]),
+      stall.new(2, nil, 'Lapis', 'Lapis Ward Move Tutor', [['Water Pledge', '3 Blue Shards'], ['Fire Pledge', nil]]),
+      stall.new(3, nil, 'Academy', 'Apophyll Academy Move Tutor', [['Gastro Acid', '1 Blue Shard'], ['Recycle', nil]])
+    ])
+    b = Unlocks::Builder.new(TutorGame.new, walk)
+    b.define_singleton_method(:sheet_tutors) { |_| {} }   # the real sheets name moves this made-up game lacks
+    b.send(:tutors)
+    lines = b.entries.group_by(&:place).transform_values { |list| [list.first.badges, list.first.extra, list.map(&:key)] }
+    assert_equal [2, 'Lapis Ward', %i[WATERPLEDGE FIREPLEDGE]], lines['Lapis Ward Move Tutor']
+    assert_equal [9, 'Agate Circus', %i[WATERPLEDGE FIREPLEDGE]], lines['Agate Circus Pledge Move Tutor']
+    assert_equal 4, lines['Apophyll Academy Move Tutor'][0]   # the guide says 3; Apophyll opens with the fourth badge
+    # Two the walkthrough doesn't name on one map stay apart.
+    assert_equal [[:FAKEOUT], [:MACHPUNCH]], [lines['Agate Circus Move Tutor'][2], lines['Agate Circus Move Tutor 2'][2]]
+    assert_equal '3 Blue Shards', b.entries.find { |e| e.place == 'Lapis Ward Move Tutor' }.note
+  end
 end

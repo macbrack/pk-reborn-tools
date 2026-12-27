@@ -1,10 +1,12 @@
-# Builds patch/Data/badge_unlocks.rb, the lists the Unlocks screen shows: ruby tools/unlocks.rb "<Reborn folder>"
+# Builds patch/Data/badge_unlocks.rb, the lists the Guide screen shows: ruby tools/unlocks.rb "<Reborn folder>"
 #
 # When a thing opens up comes from the community guide sheets in data/unlocks/ (data/unlocks/README.md says which);
 # what it is and where comes from the game folder, with AllGen installed: its item and move data (patch/Mods/PBS first)
 # and its map events (patch/Data first). The game checks the sheets and adds what they miss:
 #  - every TM's number must teach the move the sheet names, and every sheet tutor must teach in some map's event;
-#  - tutors and TMs the game hands out that no sheet lists are added, placed by the map that gives them;
+#  - the move tutors are the game's own: one per map event that teaches, named, priced and timed by the walkthrough,
+#    never before its map opens (the sheets' tutor sections run early);
+#  - TMs the game hands out that no sheet lists are added, placed by the map that gives them;
 #  - evolution items, Mega Stones and the AllGen guide's items are placed by the first map that gives or sells them;
 #  - the Department Store floors' stock and the mining spots are read from the maps.
 # A map is placed by its name (or the area it sits in) in the location sheets; data/unlocks/places.csv places the ones
@@ -471,52 +473,110 @@ module Unlocks
       end
     end
 
+    # One line per move tutor in the game: each map event that teaches is a tutor, with every move it teaches. The
+    # walkthrough names it, prices its moves and says when the story gets there; it shows under the latest badge its map,
+    # the walkthrough or a sheet gives. The sheets also check (each move they list must be taught somewhere) and price
+    # what the walkthrough doesn't. Their tutor sections can run early (Apophyll Academy's before Shade, though Apophyll opens after the Omen Badge), and a
+    # move taught by two tutors (the Pledges at Lapis Ward and Agate Circus) is two lines.
     def tutors
-      taught = Hash.new { |h, k| h[k] = [] }   # move -> maps whose events teach it
-      live_maps.each do |id, events|
-        events.each do |_, scripts|
-          scripts.each { |s| s.scan(/pbMoveTutorChoose\(\s*:(\w+)/) { taught[$1.to_sym] << id } }
+      events = []
+      live_maps.each do |id, list|
+        list.each do |_, scripts|
+          moves = scripts.flat_map { |s| s.scan(/pbMoveTutorChoose\(\s*:(\w+)/).flatten }.uniq.map(&:to_sym)
+          events << [id, moves] unless moves.empty?
         end
       end
-      listed = {}
+      taught = events.flat_map { |id, moves| moves.map { |m| [m, id] } }.group_by(&:first)
+      sheet = sheet_tutors(taught)
+      stalls = @walk.tutors.map { |stall| [stall, stall_moves(stall, taught)] }
+      labels = Hash.new(0)
+      order = events.sort_by { |id, moves| [*(map_section(id) || [99]).then { |b, a| [b, a.to_s] }, id, moves.first.to_s] }
+      order.each do |id, moves|
+        sec = map_section(id)
+        unless sec
+          @notes << "tutor on an unplaced map: #{moves.join(', ')} (#{@game.map_name(id)})"
+          next
+        end
+        stall = best_stall(stalls, id, moves)
+        stalls.reject! { |s, _| s.equal?(stall) }
+        where = tutor_place(id, moves.filter_map { |m| sheet[[m, id]]&.at(1) }.uniq)
+        label = stall ? stall.label : "#{where} Move Tutor"
+        labels[label] += 1
+        label = "#{label} #{labels[label]}" if labels[label] > 1   # two the walkthrough doesn't name on one map
+        times = [sec, stall && [stall.badges, stall.after], *moves.map { |m| sheet[[m, id]]&.at(2) }].compact
+        badges, after = times.max_by { |b, a| [b, a.to_s] }   # the latest any source says
+        prices = stall ? stall.goods.to_h { |name, price| [@game.moves_named(name).find { |m| moves.include?(m) }, price] } : {}
+        @notes << "tutor added from the game: #{moves.join(', ')} on #{where}" unless stall
+        moves.each do |move|
+          price = prices[move] ? Unlocks.price(prices[move]) : sheet[[move, id]]&.first
+          add(badges, :tutor, move, label, price, where, after)
+        end
+      end
+      stalls.each { |stall, _| @notes << "walkthrough tutor no map event matches: #{stall.label}" }
+    end
+
+    # The sheets' tutor rows: each move must be taught by some map event. [cost, place, section] by [move, map id] of
+    # the event on the map the row names, or the only one teaching it (the latest section if two rows name it).
+    def sheet_tutors(taught)
+      found = {}
       [['e19_tutors.csv', 'Move', 'Location', 'Cost', 'Before Gym'],
        ['allgen_tutors.csv', 'Tutor Move', 'Location', nil, 'Before Badge']].each do |file, col, loc, cost, sec|
         Unlocks.rows(file).each do |row|
           named = @game.moves_named(row[col])
-          move = named.find { |m| taught.key?(m) && !taught[m].empty? } || named.first
+          move = named.find { |m| taught.key?(m) } || named.first
           section = Unlocks.section(row[sec])
           if move.nil? || section.nil?
             @problems << "#{file}: #{row[col]}: the game has no such #{move ? 'section' : 'move'}"
             next
           end
-          @problems << "#{file}: no map event teaches #{row[col]} (#{move})" if taught[move].empty?
-          listed[move] = true
-          add(section[0], :tutor, move, Unlocks.blank(row[loc]), cost && Unlocks.blank(row[cost]), nil, section[1])
-        end
-      end
-      @walk.tutors.each do |stall|
-        stall.goods.each do |name, cost|
-          named = @game.moves_named(name)
-          move = named.find { |m| !taught[m].empty? } || named.first
-          if move.nil?
-            @notes << "walkthrough: #{stall.label} teaches #{name}, a move the game doesn't have"
+          ids = (taught[move] || []).map(&:last).uniq
+          if ids.empty?
+            @problems << "#{file}: no map event teaches #{row[col]} (#{move})"
             next
           end
-          next if listed[move]
-          listed[move] = true
-          add(stall.badges, :tutor, move, stall.label, Unlocks.price(cost), nil, stall.after)
+          at = place(Unlocks.blank(row[loc]))
+          id = ids.find { |i| at && Unlocks.norm(at).start_with?(Unlocks.norm(map_label(i))) } || (ids.first if ids.size == 1)
+          next unless id
+          price, place, was = found[[move, id]]
+          latest = was && ([was[0], was[1].to_s] <=> [section[0], section[1].to_s]) == 1 ? was : section
+          found[[move, id]] = [price || (cost && Unlocks.blank(row[cost])), place || at, latest]
         end
       end
-      taught.each do |move, ids|
-        next if listed[move]
-        placed = ids.uniq.filter_map { |id| (sec = map_section(id)) && [*sec, id] }.min_by { |b, a, id| [b, a.to_s, id] }
-        unless placed
-          @notes << "tutor the game teaches on an unplaced map: #{move} (#{ids.uniq.map { |i| @game.map_name(i) }.join(', ')})"
-          next
-        end
-        @notes << "tutor added from the game: #{move} on #{@game.map_name(placed[2])}"
-        add(placed[0], :tutor, move, @game.map_name(placed[2]), nil, nil, placed[1])
+      found
+    end
+
+    # Where a tutor stands: the map, unless the sheets name it one way that says more ("Agate Circus (Striker)") or the
+    # map is no place the guides know ("2R400 Scrap" is Tourmaline Scrapyard).
+    def tutor_place(id, named)
+      map = map_label(id)
+      return map unless named.size == 1
+      base = Unlocks.norm(@game.map_name(id).sub(FLOOR, ''))
+      sheet = Unlocks.norm(named.first)
+      sheet.start_with?(base) && sheet != base || @where[base].nil? ? named.first : map
+    end
+
+    def stall_moves(stall, taught)
+      stall.goods.filter_map { |name, _| @game.moves_named(name).find { |m| taught.key?(m) } }
+    end
+
+    # The walkthrough's tutor for a map event: more than half of each one's moves in common, the most first, then one
+    # whose name holds the map's.
+    def best_stall(stalls, id, moves)
+      place = Unlocks.norm(@game.map_name(id).sub(FLOOR, ''))
+      scored = stalls.filter_map do |stall, known|
+        common = (known & moves).size
+        [stall, common, Unlocks.norm(stall.label).include?(place) ? 1 : 0] if common * 2 > [known.size, moves.size].max
       end
+      scored.max_by { |_, common, named| [common, named] }&.first
+    end
+
+    # A map as the lists spell it: "X (renovated)" in the rebuilt city, "New World: X" for the New World's.
+    def map_label(id)
+      names = @game.names_up(id).map { |n| n.sub(FLOOR, '') }
+      region = REGION_UP.keys.find { |r| names.first.start_with?(r) }
+      return "#{region}: #{names.drop(1).find { |n| !n.start_with?(region) }}" if region
+      renovated = names.drop(1).any? { |n| @floors[Unlocks.norm(n)] }
+      renovated ? "#{names.first} (renovated)" : names.first
     end
 
     # Items worth knowing about: evolution items, Mega Stones and Z-Crystals, held items, plates, mints, fossils, key
