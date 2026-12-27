@@ -1,0 +1,717 @@
+# Builds patch/Data/badge_unlocks.rb, the lists the Unlocks screen shows: ruby tools/unlocks.rb "<Reborn folder>"
+#
+# When a thing opens up comes from the community guide sheets in data/unlocks/ (data/unlocks/README.md says which);
+# what it is and where comes from the game folder, with AllGen installed: its item and move data (patch/Mods/PBS first)
+# and its map events (patch/Data first). The game checks the sheets and adds what they miss:
+#  - every TM's number must teach the move the sheet names, and every sheet tutor must teach in some map's event;
+#  - tutors and TMs the game hands out that no sheet lists are added, placed by the map that gives them;
+#  - evolution items, Mega Stones and the AllGen guide's items are placed by the first map that gives or sells them;
+#  - the Department Store floors' stock and the mining spots are read from the maps.
+# A map is placed by its name (or the area it sits in) in the location sheets; data/unlocks/places.csv places the ones
+# the sheets don't name. Problems are printed; a contradiction (a TM teaching another move, a tutor or name the game
+# doesn't have) fails the build, so the shipped lists never disagree with the game.
+require 'csv'
+require 'fileutils'
+require 'json'
+
+module Unlocks
+  ROOT = File.expand_path('..', __dir__)
+  DATA = File.join(ROOT, 'data/unlocks')
+  OUT = File.join(ROOT, 'patch/Data/badge_unlocks.rb')
+
+  # The badge-givers in order: a sheet's "Before Gym" names the next one, so its badge count is that one's place here.
+  LEADERS = %w[Julia Florinia Shelly Shade Aya Serra Noel Radomus Luna Samson Charlotte Terra Ciel Adrienn Titania
+               Amaria Hardy Saphira].freeze
+  BADGES = %w[Volt Canopy Cocoon Omen Blight Rime Standard Millenium Eclipse Strike Cinder Gravity Suspension Amaranth
+              Alloy Torrent Geode Treasure].freeze   # LEADERS' badges, in the same order
+  # Corey and Kiki give no badge, so their sections share a count with the leader after them, who says so.
+  AFTER = { 'corey' => [2, nil], 'shelly' => [2, 'after Corey'], 'kiki' => [4, nil], 'aya' => [4, 'after Kiki'] }.freeze
+  FLOOR_NAME = '(?:B?\d+F|Penthouse|Basement|Rooftop|Roof)'
+  FLOOR = /\s+#{FLOOR_NAME}\z/i
+
+  Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after)
+
+  module_function
+
+  # "005 - Shade" -> [3, nil]; "007 - Aya" -> [4, "after Kiki"]; post-game tiers -> [18, "post-game"]; nil to skip.
+  def section(text)
+    name = text.to_s.sub(/\A\s*\d+\s*-\s*/, '').strip.downcase
+    return nil if name.empty? || name.match?(%r{\An/a\z|eeveelutions})
+    return [0, nil] if name == 'starters'
+    return [18, nil] if name.start_with?('elite')
+    return [18, 'post-game'] if name.match?(/post[ -]?game|\Aend\z/)
+    return AFTER[name] if AFTER.key?(name)
+    at = LEADERS.index { |l| l.downcase == name }
+    at && [at, nil]
+  end
+
+  def norm(text)
+    text.to_s.dup.force_encoding('utf-8').scrub.unicode_normalize(:nfkd).downcase.gsub(/[^a-z0-9]/, '')
+  end
+
+  def rows(file)
+    CSV.read(File.join(DATA, file), headers: true, encoding: 'bom|utf-8').map(&:to_h)
+  end
+
+  # The walkthrough's prices: a number is money; "3 Red Shards" or "24 BP" stays as written.
+  def price(value)
+    value.is_a?(Integer) ? "$#{value}" : value
+  end
+
+  def blank(text)
+    text.nil? || text.strip.empty? ? nil : text.strip
+  end
+
+  # The game folder's data, AllGen's copies first.
+  class Game
+    attr_reader :items, :moves, :maps
+
+    def initialize(dir)
+      @dir = dir
+      @items = hash_file('itemtext.rb', :ITEMHASH)
+      @moves = hash_file('movetext.rb', :MOVEHASH)
+      @aliases = Unlocks.rows('names.csv').to_h { |row| [Unlocks.norm(row['Sheet']), row['Game'].strip.to_sym] }
+      @move_by_name = by_name(@moves)
+      @item_by_name = by_name(@items)
+      load_maps
+    end
+
+    # Every move a sheet's name can mean (Hidden Power is one move per type; AllGen keeps dummy copies), the names.csv
+    # spelling first.
+    def moves_named(name)
+      key = @aliases[Unlocks.norm(name)]
+      return [key] if key && @moves.key?(key)
+      @move_by_name[Unlocks.norm(name)] || []
+    end
+
+    def move(name)
+      moves_named(name).first
+    end
+
+    def item(name)
+      key = @aliases[Unlocks.norm(name)]
+      return key if key && @items.key?(key)
+      @item_by_name[Unlocks.norm(name)]&.first
+    end
+
+    # A TM sheet's number is the name the game shows: "57" is the item named TM57, "X3" the one named TMX3 (Reborn's
+    # HMs). Reborn reuses some numbers' keys for its HMs, so the key alone can't be trusted.
+    def tm(number)
+      item(number.start_with?('X') ? "TM#{number}" : "TM#{number.rjust(2, '0')}")
+    end
+
+    def map_name(id)
+      @infos[id]&.name.to_s.dup.force_encoding('utf-8')   # Marshal hands RPG Maker's strings back as bytes
+    end
+
+    def region?(id)
+      @infos[id] && @infos[id].parent_id.to_i == 0 && @infos.any? { |_, info| info.parent_id == id }
+    end
+
+    # The map's name, then each area it sits in.
+    def names_up(id)
+      names = []
+      seen = {}
+      while id && id > 0 && !seen[id] && @infos[id]
+        seen[id] = true
+        names << map_name(id)
+        id = @infos[id].parent_id
+      end
+      names
+    end
+
+    # The names of every map under this one.
+    def names_under(id)
+      @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
+    end
+
+    private
+
+    def by_name(hash)
+      found = Hash.new { |h, k| h[k] = [] }
+      hash.each { |sym, d| found[Unlocks.norm(d[:name])] << sym }
+      found.each_value { |syms| syms.sort_by! { |s| s.to_s.include?('DUMMY') ? 1 : 0 } }
+      found
+    end
+
+    def file(*parts)
+      patched = File.join(@dir, 'patch', *parts)
+      File.exist?(patched) ? patched : File.join(@dir, *parts)
+    end
+
+    def hash_file(name, const)
+      path = [File.join(@dir, 'patch/Mods/PBS', name), File.join(@dir, 'Scripts/Reborn', name)].find { |p| File.exist?(p) }
+      raise "no #{name} in #{@dir}" unless path
+      box = Module.new
+      verbose = $VERBOSE
+      $VERBOSE = nil   # the game's files repeat a few keys
+      box.module_eval(File.read(path, encoding: 'utf-8'), path)
+      box.const_get(const)
+    ensure
+      $VERBOSE = verbose
+    end
+
+    # Each map's events as [event id, scripts]: the Script command with its continuation lines, and script conditions.
+    def load_maps
+      RxStubs.define
+      @infos = Marshal.load(File.binread(file('Data', 'MapInfos.rxdata')))
+      @maps = {}
+      @infos.each_key do |id|
+        path = file('Data', format('Map%03d.rxdata', id))
+        next unless File.exist?(path)
+        events = Marshal.load(File.binread(path)).events || {}
+        @maps[id] = events.map { |eid, ev| [eid, scripts(ev)] }
+      end
+    end
+
+    def scripts(event)
+      (event.pages || []).flat_map do |page|
+        found = []
+        (page.list || []).each do |command|
+          case command.code
+          when 355 then found << command.parameters[0].to_s.dup
+          when 655 then found.last << "\n" << command.parameters[0].to_s if found.last
+          when 111 then found << command.parameters[1].to_s if command.parameters[0] == 12
+          end
+        end
+        found
+      end
+    end
+  end
+
+  # Just enough of RPG Maker XP's classes for Marshal to read the map files.
+  module RxStubs
+    class Plain
+      def self._load(_) = new
+      def method_missing(name, *args) = name.to_s.end_with?('=') ? nil : instance_variable_get(:"@#{name}")
+      def respond_to_missing?(*) = true
+    end
+
+    def self.define
+      Object.const_set(:RPG, Module.new) unless Object.const_defined?(:RPG)
+      %w[RPG::MapInfo RPG::Map RPG::Map::Encounter RPG::Event RPG::Event::Page RPG::Event::Page::Condition
+         RPG::Event::Page::Graphic RPG::EventCommand RPG::MoveRoute RPG::MoveCommand RPG::AudioFile Table Color
+         Tone].each do |path|
+        path.split('::').inject(Object) do |owner, part|
+          owner.const_defined?(part, false) ? owner.const_get(part, false) : owner.const_set(part, Class.new(Plain))
+        end
+      end
+    end
+  end
+
+  # BIGJRA's Reborn walkthrough (src/_raw/reborn of github.com/BIGJRA/bigjra.github.io), read in play order: what the
+  # player is handed, finds or can buy, with the heading it's under and the badges they have by then. The next badge
+  # counts from the first line (not a heading) that names it, which is where the guide hands it over, so the reward on
+  # that line counts it too. The post-game episodes count as 18 badges, post-game.
+  class Walkthrough
+    Find = Struct.new(:badges, :after, :place, :text)
+    Stall = Struct.new(:badges, :after, :place, :label, :goods)   # goods: [name, price or nil]
+
+    attr_reader :finds, :shops, :tutors, :license
+
+    def initialize(dir)
+      root = File.expand_path('../../..', dir)   # src/_raw/reborn of the checkout
+      license = File.join(root, 'LICENSE')
+      raise "no LICENSE at the walkthrough checkout's root (#{root}): its notice goes in the built file" unless File.exist?(license)
+      @license = File.read(license, encoding: 'utf-8')
+      @finds = []
+      @shops = []
+      @tutors = []
+      files = (1..19).map { |n| format('main_ep_%02d.md', n) } + (1..9).map { |n| format('post_ep_%02d.md', n) }
+      missing = files.reject { |f| File.exist?(File.join(dir, f)) }
+      raise "not BIGJRA's walkthrough folder (no #{missing.first}): #{dir}" unless missing.empty?
+      badges = 0
+      files.each do |name|
+        post = name.start_with?('post')
+        place = nil
+        File.foreach(File.join(dir, name), encoding: 'utf-8') do |line|
+          if (heading = line[/\A#+\s+(.+?)\s*\z/, 1])
+            place = heading
+            next
+          end
+          badges += 1 if badges < BADGES.size && line.include?("#{BADGES[badges]} Badge")
+          read(line, *(post ? [18, 'post-game'] : [badges, nil]), place)
+        end
+      end
+      raise "the walkthrough hands over #{badges} of #{BADGES.size} badges" unless badges == BADGES.size
+    end
+
+    private
+
+    def read(line, badges, after, place)
+      if (shop = line[/\A!shop\((.*)\)\s*\z/, 1])
+        label, goods = JSON.parse("[#{shop}]")
+        @shops << Stall.new(badges, after, place, label, goods.map { |g| g.is_a?(Array) ? g : [g, nil] })
+      elsif (tutor = line[/\A!tutor\((.*)\)\s*\z/, 1])
+        label, moves = JSON.parse("[#{tutor}]")
+        @tutors << Stall.new(badges, after, place, label, moves)
+      elsif !line.start_with?('!')
+        line.scan(/(?<![*\w])\*([^*\s][^*]*?)\*(?![*\w])/) { @finds << Find.new(badges, after, place, $1.strip) }
+      end
+    end
+  end
+
+  class Builder
+    attr_reader :entries, :problems, :notes
+
+    def initialize(game, walk)
+      @game = game
+      @walk = walk
+      @entries = []
+      @problems = []   # contradictions: the build fails
+      @notes = []      # what the game added or couldn't place
+      @unplaced = {}   # maps with something to list that no sheet places
+      @where = place_table
+      # A guide's spelling -> the right one(s): "-" leaves a sheet's non-place out, "A; B" is two places.
+      @spelling = Unlocks.rows('place_names.csv').to_h do |row|
+        [Unlocks.norm(row['Guide']), row['Game'].strip == '-' ? [] : row['Game'].split(';').map(&:strip)]
+      end
+      @fixed = Unlocks.rows('item_places.csv').to_h do |row|
+        key = @game.item(row['Item'])
+        sec = Unlocks.section(row['Before Gym'])
+        @problems << "item_places.csv: #{row['Item']}: the game has no such #{key ? 'section' : 'item'}" unless key && sec
+        [key, sec]
+      end
+      @sticker = Unlocks.rows('e19_stickers.csv').to_h do |row|
+        [Unlocks.norm(row['Floor']), Unlocks.section(row['Before Gym'])]
+      end
+    end
+
+    def build
+      areas
+      tms
+      tutors
+      items
+      shops
+      floors
+      mining
+      one_spelling
+      @entries.sort_by! { |e| [e.badges, KINDS.index(e.kind), e.after.to_s, e.place.to_s, e.key.to_s] }
+      self
+    end
+
+    KINDS = %i[area tm tutor item shop floor mining].freeze
+
+    private
+
+    def add(badges, kind, key, where, *rest)
+      @entries << Entry.new(badges, kind, key, kind == :area ? where : place(where), *rest)
+    end
+
+    # Each place spelt one way across every list, so reading and search don't split it ("Onyx Trainer's School" and
+    # "Onyx Trainers' School"): a second spelling fails the build, to be mended in place_names.csv.
+    def one_spelling
+      names = @entries.flat_map { |e| [e.place, (e.key if %i[area mining shop].include?(e.kind))] }.compact
+      names.uniq.group_by { |n| Unlocks.norm(n) }.each_value do |spellings|
+        @problems << "places spelt more than one way (add to place_names.csv): #{spellings.join(' / ')}" if spellings.size > 1
+      end
+    end
+
+    # Location name -> [badges, after]: the first section any location sheet lists it in, then places.csv.
+    def place_table
+      table = {}
+      Unlocks.rows('locations.csv').each do |row|
+        sec = Unlocks.section(row['Before Gym'])
+        key = Unlocks.norm(row['Location'])
+        table[key] = sec if sec && (table[key].nil? || (sec <=> table[key]) == -1)
+      end
+      @floors = {}
+      Unlocks.rows('places.csv').each do |row|
+        sec = Unlocks.section(row['Before Gym'])
+        @problems << "places.csv: #{row['Map']}: no section #{row['Before Gym']}" unless sec
+        (row['Under'].to_s.strip == 'yes' ? @floors : table)[Unlocks.norm(row['Map'])] = sec
+      end
+      table
+    end
+
+    # The map's [badges, after]: from its name without a floor, or the area it sits in, but never before a region it
+    # sits under opens (Neo Reborn City's maps share the old city's names, and open after Adrienn).
+    def map_section(id)
+      names = @game.names_up(id)
+      own = names.lazy.flat_map { |name| [name, name.sub(FLOOR, '')] }.map { |n| @where[Unlocks.norm(n)] }.find(&:itself)
+      floor = names.filter_map { |name| @floors[Unlocks.norm(name)] }.max
+      return floor if own.nil? && floor
+      own && floor && (floor <=> own) == 1 ? floor : own
+    end
+
+    # Maps a player can be on: not marked removed or unused, and not a region's root, which only holds the maps under it
+    # (Reborn's "Reborn" root also keeps spare copies of events).
+    def live_maps
+      @live ||= @game.maps.reject do |id, _|
+        @game.map_name(id).match?(/removed|unused|test/i) || @game.region?(id)
+      end
+    end
+
+    # [badges, after, map id] of the first placed map whose scripts match, or nil. Unplaced maps are noted.
+    def first_map(pattern)
+      found = live_maps.filter_map do |id, events|
+        next unless events.any? { |_, scripts| scripts.any? { |s| s.match?(pattern) } }
+        sec = map_section(id)
+        @unplaced[id] = true unless sec
+        sec && [*sec, id]
+      end
+      found.min_by { |b, after, id| [b, after.to_s, id] }
+    end
+
+    # The location sheets' cells as the game's map names: a cell can hold several places ("Citrine Mountain 1F, 3F",
+    # "Upper Route 4, Agate City"), the renovated city's maps are "X Renovated" or "Neo X", the New World's and Glitch
+    # City's are "New World - X", and place_names.csv mends the rest. A name that still isn't a map fails the build.
+    def areas
+      firsts = {}
+      Unlocks.rows('locations.csv').each do |row|
+        sec = Unlocks.section(row['Before Gym'])
+        next unless sec
+        cell_places(row['Location']).each do |name|
+          key = Unlocks.norm(name)
+          firsts[key] = [name, sec] if firsts[key].nil? || (sec <=> firsts[key][1]) == -1
+        end
+      end
+      firsts.each_value { |name, (badges, after)| add(badges, :area, name, nil, nil, nil, after) }
+    end
+
+    # A location cell's places, as the game names them.
+    def cell_places(cell)
+      cell.split(/\s*,\s*/).flat_map do |part|
+        next [] if part.match?(/\A#{FLOOR_NAME}\z/i)   # "1F, 3F": the floors of the place before
+        area_names(part.strip.sub(FLOOR, ''))
+      end
+    end
+
+    def area_names(cell)
+      fixed = @spelling[Unlocks.norm(cell)]
+      return fixed.flat_map { |name| area_names(name) } if fixed
+      name = map_spelling(cell)
+      @problems << "locations.csv: #{cell} is no map in the game: add it to place_names.csv" unless name
+      name ? [name] : []
+    end
+
+    # A place as the lists spell it: the game's map name ("X (renovated)", "New World: X" for the rebuilt city's and the
+    # New World's maps), or nil when it's none.
+    def map_spelling(name)
+      if (base = name[/\A(.+?) Renovated\z/, 1] || name[/\ANeo (.+)\z/, 1]) && map_named(base)
+        return "#{map_named(base)} (renovated)"
+      end
+      if (region, part = name.match(/\A(New World|Glitch City) - (.+)\z/)&.captures) && region_parts(region)[Unlocks.norm(part)]
+        return "#{map_named(region)}: #{region_parts(region)[Unlocks.norm(part)]}"
+      end
+      map_named(name)
+    end
+
+    # The places of a region's maps, by norm. A New World map hangs under the place it's reached from: its parent, or
+    # for the train the place above that (Grandview Station > Q81RK7 > New World), never the city or region higher up.
+    # Glitch City's places are the maps under it.
+    REGION_UP = { 'New World' => 2, 'Glitch City' => 0 }.freeze
+
+    def region_parts(region)
+      (@region_parts ||= {})[region] ||= begin
+        ids = @game.maps.keys.select { |id| @game.map_name(id).start_with?(region) }
+        names = ids.flat_map do |id|
+          up = @game.names_up(id).drop(1).reject { |n| n.start_with?(region) }.first(REGION_UP[region])
+          up + @game.names_under(id).reject { |n| n.start_with?(region) }
+        end
+        names.map { |n| n.sub(FLOOR, '') }.to_h { |n| [Unlocks.norm(n), n] }
+      end
+    end
+
+    # The game's own spelling of a map name, floors aside, or nil.
+    def map_named(name)
+      @map_names ||= @game.maps.keys.each_with_object({}) do |id, names|
+        plain = @game.map_name(id).sub(FLOOR, '')
+        names[Unlocks.norm(plain)] ||= plain
+      end
+      @map_names[Unlocks.norm(name)]
+    end
+
+    # A guide's place name with place_names.csv's spelling (one place only; for labels, not areas).
+    def place(text)
+      return nil unless text
+      fixed = @spelling[Unlocks.norm(text)]
+      text = fixed.first if fixed && fixed.size == 1
+      map_spelling(text) || text
+    end
+
+    def tms
+      listed = {}
+      [['e19_tms.csv', 'TM', 'Location', 'Notes', 'Before Gym'],
+       ['allgen_tms.csv', 'Tm/TR', 'Location (mainly Vendors)', nil, 'Before Badge']].each do |file, num, loc, note, sec|
+        Unlocks.rows(file).each do |row|
+          key = @game.tm(row[num].to_s.strip)
+          move = @game.move(row['Move'])
+          section = Unlocks.section(row[sec])
+          if key.nil? || move.nil? || section.nil?
+            @problems << "#{file}: TM #{row[num]} #{row['Move']}: the game has no such #{key ? (move ? 'section' : 'move') : 'TM'}"
+            next
+          end
+          taught = @game.items[key][:tm]
+          unless @game.moves_named(row['Move']).include?(taught)
+            @problems << "#{file}: TM #{row[num]} teaches #{taught} in the game, not #{row['Move']}"
+          end
+          listed[key] = true
+          add(section[0], :tm, key, Unlocks.blank(row[loc]), note && Unlocks.blank(row[note]), nil, section[1])
+        end
+      end
+      @walk.finds.each do |find|
+        number, move = find.text.match(/\ATM(X?\d+)\s+(.+)\z/)&.captures
+        key = number && @game.tm(number)
+        next unless key && !listed[key]
+        taught = @game.items[key][:tm]
+        unless @game.moves_named(move).include?(taught)
+          @notes << "walkthrough: TM#{number} teaches #{taught} in the game, not #{move}: left out"
+          next
+        end
+        listed[key] = true
+        add(find.badges, :tm, key, find.place, nil, nil, find.after)
+      end
+      @game.items.each do |key, data|
+        next unless data[:tm] && !listed[key]
+        hit = first_map(/\(\s*:#{key}\b/)
+        next unless hit
+        @notes << "TM added from the game: #{key} (#{data[:tm]}) on #{@game.map_name(hit[2])}"
+        add(hit[0], :tm, key, @game.map_name(hit[2]), nil, nil, hit[1])
+      end
+    end
+
+    def tutors
+      taught = Hash.new { |h, k| h[k] = [] }   # move -> maps whose events teach it
+      live_maps.each do |id, events|
+        events.each do |_, scripts|
+          scripts.each { |s| s.scan(/pbMoveTutorChoose\(\s*:(\w+)/) { taught[$1.to_sym] << id } }
+        end
+      end
+      listed = {}
+      [['e19_tutors.csv', 'Move', 'Location', 'Cost', 'Before Gym'],
+       ['allgen_tutors.csv', 'Tutor Move', 'Location', nil, 'Before Badge']].each do |file, col, loc, cost, sec|
+        Unlocks.rows(file).each do |row|
+          named = @game.moves_named(row[col])
+          move = named.find { |m| taught.key?(m) && !taught[m].empty? } || named.first
+          section = Unlocks.section(row[sec])
+          if move.nil? || section.nil?
+            @problems << "#{file}: #{row[col]}: the game has no such #{move ? 'section' : 'move'}"
+            next
+          end
+          @problems << "#{file}: no map event teaches #{row[col]} (#{move})" if taught[move].empty?
+          listed[move] = true
+          add(section[0], :tutor, move, Unlocks.blank(row[loc]), cost && Unlocks.blank(row[cost]), nil, section[1])
+        end
+      end
+      @walk.tutors.each do |stall|
+        stall.goods.each do |name, cost|
+          named = @game.moves_named(name)
+          move = named.find { |m| !taught[m].empty? } || named.first
+          if move.nil?
+            @notes << "walkthrough: #{stall.label} teaches #{name}, a move the game doesn't have"
+            next
+          end
+          next if listed[move]
+          listed[move] = true
+          add(stall.badges, :tutor, move, stall.label, Unlocks.price(cost), nil, stall.after)
+        end
+      end
+      taught.each do |move, ids|
+        next if listed[move]
+        placed = ids.uniq.filter_map { |id| (sec = map_section(id)) && [*sec, id] }.min_by { |b, a, id| [b, a.to_s, id] }
+        unless placed
+          @notes << "tutor the game teaches on an unplaced map: #{move} (#{ids.uniq.map { |i| @game.map_name(i) }.join(', ')})"
+          next
+        end
+        @notes << "tutor added from the game: #{move} on #{@game.map_name(placed[2])}"
+        add(placed[0], :tutor, move, @game.map_name(placed[2]), nil, nil, placed[1])
+      end
+    end
+
+    # Items worth knowing about: evolution items, Mega Stones and Z-Crystals, held items, plates, mints, fossils, key
+    # tools and Ability Capsules (not story or quest items), where the player first gets or can buy them.
+    WORTH = %i[evoitem crystal zcrystal keyitem battlehold consumehold utilityhold legendhold plate mint fossil].freeze
+    PLOT = %i[questitem sidequest story keys].freeze
+    ALSO = %i[ABILITYCAPSULE].freeze
+
+    def worth?(key)
+      data = @game.items[key]
+      ALSO.include?(key) || (WORTH.any? { |f| data[f] } && PLOT.none? { |f| data[f] })
+    end
+
+    # The key items sheet's rows (Ability Capsules, Datachips, the early Itemfinder) keep their own sections; then the
+    # walkthrough's first mention (a find, gift or shop) of each item; then the AllGen guide's items, which the
+    # walkthrough predates.
+    def items
+      placed = {}
+      Unlocks.rows('e19_key_items.csv').each do |row|
+        key = @game.item(row['Item'])
+        section = Unlocks.section(row['Before Gym'])
+        unless key && section
+          @problems << "e19_key_items.csv: #{row['Item']}: the game has no such #{key ? 'section' : 'item'}"
+          next
+        end
+        note = [Unlocks.blank(row['Hidden Item?']) == 'Y' ? 'Hidden' : nil, Unlocks.blank(row['Notes'])].compact.join('. ')
+        placed[key] = true
+        add(section[0], :item, key, Unlocks.blank(row['Location']), note.empty? ? nil : note, nil, section[1])
+      end
+      walk_items.each do |key, (badges, after, place, note)|
+        next if placed[key] || !worth?(key)
+        placed[key] = true
+        add(badges, :item, key, place, note, nil, after)
+      end
+      Unlocks.rows('allgen_items.csv').each do |row|
+        key = @game.item(row['Item'])
+        unless key
+          @problems << "allgen_items.csv: the game has no item #{row['Item']}"
+          next
+        end
+        next if placed[key]
+        where = Unlocks.blank(row['Location'])
+        at = text_section(key, where) || first_map(/(?:pbItemBall|pbReceiveItem)\(\s*:#{key}\b|pbPokemonMart\(\[[^\]]*:#{key}\b/m)
+        unless at
+          @notes << "AllGen item not placed (add a place to its location): #{key} (#{where})"
+          next
+        end
+        placed[key] = true
+        add(at[0], :item, key, where, nil, nil, at[1])
+      end
+    end
+
+    # Item key -> [badges, after, place, note] of its first mention in the walkthrough, finds and shops in play order.
+    def walk_items
+      first = {}
+      seen = lambda do |key, at|
+        first[key] = at if key && (first[key].nil? || ([at[0], at[1].to_s] <=> [first[key][0], first[key][1].to_s]) == -1)
+      end
+      @walk.finds.each do |find|
+        names = @game.item(find.text) ? [find.text] : find.text.split(/\s*,\s*|\s+and\s+/)
+        names.each { |name| seen.call(@game.item(name), [find.badges, find.after, find.place, nil]) }
+      end
+      @walk.shops.each do |stall|
+        stall.goods.each do |name, price|
+          seen.call(@game.item(name), [stall.badges, stall.after, stall.label, Unlocks.price(price)])
+        end
+      end
+      first
+    end
+
+    # A guide's free-text location placed: item_places.csv first (for what the text can't say); post-game text at 18;
+    # "after beating Saphira" with her badge; a Department Store floor with its sticker; else the earliest location
+    # sheet name the text holds. Post-restoration text never opens before the restored city (places.csv). nil when
+    # nothing in it is known.
+    def text_section(key, text)
+      return @fixed[key] if @fixed.key?(key)
+      return nil unless text
+      return [18, 'post-game'] if text.match?(/post-?game/i)
+      found = if (leader = text[/after (?:beating|defeating) (\w+)/i, 1]) && (at = LEADERS.index { |l| l.casecmp?(leader) })
+                [at + 1, nil]
+              elsif (floor = text[/(?:Department|Dep\.) Store (?:F(\d+)|(\d+)F|(Penthouse))/i] && ($1 || $2 || $3))
+                @sticker[Unlocks.norm(floor.match?(/\A\d+\z/) ? "#{floor}F" : floor)]
+              else
+                norm = Unlocks.norm(text)
+                @where.select { |name, _| name.size >= 5 && norm.include?(name) }.values.min_by { |b, a| [b, a.to_s] }
+              end
+      restored = @floors.values.max
+      return found unless text.match?(/post[- ]?restoration|renovated/i) && restored
+      found && (found <=> restored) == 1 ? found : restored
+    end
+
+    # An item a shop line means: "TM45 Attract", "2 Heart Scales" and "5x EV Tuners" too. nil for what isn't an item
+    # (coins, Pokemon), which the screen shows as written.
+    def goods_key(name)
+      tm = name.match(/\ATM(X?\d+)\s/)&.captures&.first
+      return @game.tm(tm) if tm
+      plain = name.sub(/\A\d+x?\s+/, '')
+      @game.item(name) || @game.item(plain) || @game.item(plain.sub(/ies\z/, 'y').sub(/(?<=[^s])s\z/, '')) ||
+        @game.item(plain.sub(/ies\b/, 'y').sub(/(\w)s\b/, '\\1'))
+    end
+
+    # Shops from the walkthrough, but not the Department Store's floors: the stickers open those (floors).
+    def shops
+      seen = {}
+      @walk.shops.each do |stall|
+        next if stall.label.start_with?('Department Store') || seen[stall.label]
+        seen[stall.label] = true
+        goods = stall.goods.map { |name, price| [goods_key(name) || name, price] }
+        add(stall.badges, :shop, stall.label, stall.place, nil, goods, stall.after)
+      end
+    end
+
+    def stock(map_names)
+      ids = live_maps.keys.select { |id| map_names.include?(Unlocks.norm(@game.map_name(id))) }
+      ids.flat_map do |id|
+        @game.maps[id].flat_map do |_, scripts|
+          scripts.flat_map { |s| s.scan(/pbPokemonMart\(\[([^\]]*)\]/m).flat_map { |(list)| list.scan(/:(\w+)/).flatten } }
+        end
+      end.map(&:to_sym).select { |k| @game.items.key?(k) }.uniq
+    end
+
+    # Each sticker opens a floor of the Obsidia Department Store; the floor's stock is read from its map.
+    def floors
+      Unlocks.rows('e19_stickers.csv').each do |row|
+        section = Unlocks.section(row['Before Gym'])
+        floor = row['Floor'].strip
+        names = [Unlocks.norm("Department Store #{floor}")]
+        names << Unlocks.norm('Department Store 2F') << Unlocks.norm('Department Store') if floor == '2F'
+        goods = stock(names)
+        @notes << "no stock found for the Department Store #{floor}" if goods.empty?
+        add(section[0], :floor, floor, Unlocks.blank(row['Location']),
+            "#{row['Sticker'].strip}: #{Unlocks.blank(row['Notes'])}", goods, section[1])
+      end
+    end
+
+    # Mining spots per place and badge: a place's maps (Tanzan Depths has six) make one line with their spots added up.
+    def mining
+      spots = Hash.new(0)
+      live_maps.each do |id, events|
+        count = events.count { |_, scripts| scripts.any? { |s| s.include?('pbMiningGame') } }
+        next if count.zero?
+        sec = map_section(id)
+        unless sec
+          @notes << "mining spots on an unplaced map: #{@game.map_name(id)} (#{count})"
+          next
+        end
+        spots[[@game.map_name(id).sub(FLOOR, ''), *sec]] += count
+      end
+      spots.each { |(name, badges, after), count| add(badges, :mining, name, nil, nil, count, after) }
+      @unplaced.each_key { |id| @notes << "map not placed (add it to places.csv): #{id} #{@game.map_name(id)}" }
+    end
+  end
+
+  # The shipped file: plain Ruby the mod evaluates when the screen first opens. The badges' names go with the lists, so
+  # the screen names them as this tool counts them.
+  def write(entries, path, license)
+    lines = entries.map do |e|
+      "    [#{e.badges}, #{e.kind.inspect}, #{e.key.inspect}, #{e.place.inspect}, #{e.note.inspect}, " \
+        "#{e.extra.inspect}, #{e.after.inspect}],"
+    end
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, <<~RUBY)
+      # The Unlocks screen's lists (zzzz_badge_unlocks.rb), made by tools/unlocks.rb from the guide sheets in
+      # data/unlocks/, BIGJRA's walkthrough and the game's own files. Don't edit by hand: run the tool again.
+      # Shops, item places and some tutors come from BIGJRA's Reborn walkthrough (github.com/BIGJRA/bigjra.github.io),
+      # under its licence:
+      #
+      #{license.strip.lines.map { |l| "# #{l.rstrip}".rstrip }.join("\n")}
+      #
+      # badges: [badge, leader] in the order they're won. Each entry: [badges, kind, key, place, note, extra, after].
+      {
+        badges: #{BADGES.zip(LEADERS).inspect},
+        entries: [
+      #{lines.join("\n")}
+        ]
+      }
+    RUBY
+  end
+
+  def run(argv)
+    usage = 'usage: ruby tools/unlocks.rb "<Reborn folder>" --walkthrough "<bigjra.github.io>/src/_raw/reborn" [--out FILE]'
+    option = ->(name) { argv.include?(name) ? argv[argv.index(name) + 1] : nil }
+    dir = argv[0] or abort usage
+    walk = option.call('--walkthrough') or abort usage
+    out = option.call('--out') || OUT
+    walkthrough = Walkthrough.new(walk)
+    builder = Builder.new(Game.new(dir), walkthrough).build
+    builder.notes.uniq.each { |n| puts "note: #{n}" }
+    builder.problems.uniq.each { |p| puts "PROBLEM: #{p}" }
+    counts = builder.entries.group_by(&:kind).transform_values(&:size)
+    puts "unlocks: #{builder.entries.size} entries #{counts}"
+    abort "unlocks: #{builder.problems.uniq.size} problem(s): nothing written" unless builder.problems.empty?
+    write(builder.entries, out, walkthrough.license)
+    puts "unlocks: wrote #{out}"
+  end
+end
+
+Unlocks.run(ARGV) if $PROGRAM_NAME == __FILE__

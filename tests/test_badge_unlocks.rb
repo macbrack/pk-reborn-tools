@@ -1,0 +1,222 @@
+require_relative 'support/game'
+require 'tmpdir'
+
+# Stand-ins: the game's item and move data, names, the bag and the trainer.
+ItemData = Struct.new(:name, :flags)
+MoveData = Struct.new(:name)
+Cache = Struct.new(:items, :moves)
+def getItemName(key); $cache.items[key].name; end
+def getMoveName(key); $cache.moves[key].name; end
+def pbGetTM(key); $cache.items[key].flags[:tm]; end
+class Bag; def initialize(have); @have = have; end; def pbQuantity(key); @have.include?(key) ? 1 : 0; end; end
+class Trainer
+  attr_accessor :numbadges, :tutorlist
+  def initialize(badges, tutorlist = []); @numbadges = badges; @tutorlist = tutorlist; end
+end
+Color = Struct.new(:r, :g, :b, :a)
+class Scene_Pokegear; def setup; @buttons = []; end; def checkChoice; end; end
+module Graphics; def self.width; 512; end; def self.height; 384; end; end
+Size = Struct.new(:width)
+class TextBitmap   # 10 pixels a character in the big font, 7 in the small
+  attr_accessor :small
+  def clear; end
+  def fill_rect(*); end
+  def text_size(words); Size.new(words.size * (small ? 7 : 10)); end
+end
+$drawn = []
+def pbSetSystemFont(bitmap); bitmap.small = false; end
+def pbSetSmallFont(bitmap); bitmap.small = true; end
+def pbDrawTextPositions(bitmap, text); text.each { |t| $drawn << [t[0], t[1], t[2], bitmap.small] }; end
+BADGEFORCUT = 1
+BADGEFORSURF = 3
+LEVELCAPS = [20, 25, 35, 40, 45].freeze
+
+load_core
+load_mod('zzzz_badge_unlocks')
+
+class BadgeUnlocksTest < Minitest::Test
+  DATA = <<~RUBY
+    {
+      badges: [["Volt", "Julia"], ["Canopy", "Florinia"], ["Cocoon", "Shelly"], ["Omen", "Shade"]] + [["X", "Y"]] * 14,
+      entries: [
+        [0, :area, "Grand Hall", nil, nil, nil, nil],
+        [1, :area, "Obsidia Ward", nil, nil, nil, nil],
+        [1, :tm, :TM57, "Julia's gym", nil, nil, nil],
+        [1, :tutor, :SNORE, "OTS Move Tutor 1", "$500", nil, nil],
+        [1, :tutor, :BIND, "OTS Move Tutor 1", "$500", nil, nil],
+        [1, :item, :FIRESTONE, "The Magma Gang Route", nil, nil, "after Corey"],
+        [1, :item, :ALLGENONLY, "Somewhere", nil, nil, nil],
+        [1, :shop, "Onyx Arcade", "Onyx Ward", nil, [[:FIRESTONE, 2100], ["Snover", "600 Coins"]], nil],
+        [1, :floor, "2F", "Grand Hall", "Sticker: shows the floor", [:LEFTOVERS], nil],
+        [1, :mining, "Grand Stairway", nil, nil, 3, nil],
+        [3, :item, :LEFTOVERS, "Neo Onyx Ward", nil, nil, nil],
+        [18, :tm, :TM02, "Saphira's chest", nil, nil, nil],
+        [18, :item, :REDORB, "Aegir Cave", nil, nil, "post-game"],
+      ]
+    }
+  RUBY
+
+  def setup
+    @dir = Dir.mktmpdir
+    @was = Dir.pwd
+    Dir.chdir(@dir)
+    FileUtils.mkdir_p('patch/Data')
+    File.write(BadgeUnlocks::FILE, DATA)
+    BadgeUnlocks.forget
+    $cache = Cache.new(
+      { TM57: ItemData.new("TM57", { tm: :CHARGEBEAM }), TM02: ItemData.new("TM02", { tm: :DRAGONCLAW }),
+        FIRESTONE: ItemData.new("Fire Stone", {}), LEFTOVERS: ItemData.new("Leftovers", {}),
+        REDORB: ItemData.new("Red Orb", {}) },
+      { CHARGEBEAM: MoveData.new("Charge Beam"), DRAGONCLAW: MoveData.new("Dragon Claw"), SNORE: MoveData.new("Snore"),
+        BIND: MoveData.new("Bind"), CUT: MoveData.new("Cut"), SURF: MoveData.new("Surf") })
+    $PokemonBag = Bag.new([:TM57])
+    $Trainer = Trainer.new(1, [:BIND])
+  end
+
+  def teardown
+    Dir.chdir(@was)
+    FileUtils.remove_entry(@dir)
+  end
+
+  def category(group, label)
+    BadgeUnlocks.categories(group).to_h[label]
+  end
+
+  def test_the_badges_had_and_the_next_are_shown_and_the_post_game_only_with_all_eighteen
+    assert_equal [0, 1, 2], BadgeUnlocks.groups
+    $Trainer.numbadges = 17
+    assert_equal (0..18).to_a, BadgeUnlocks.groups
+    $Trainer.numbadges = 18
+    assert_equal (0..18).to_a + [:post], BadgeUnlocks.groups
+  end
+
+  def test_titles_name_the_badge_and_its_leader
+    assert_equal ["Before the first badge", "1: Volt Badge (Julia)", "Post-game"],
+                 [0, 1, :post].map { |g| BadgeUnlocks.title(g) }
+    assert BadgeUnlocks.next_badge?(2)
+    refute BadgeUnlocks.next_badge?(1)
+  end
+
+  def test_a_badge_lists_its_categories_in_order_with_what_the_player_has
+    assert_equal ["New areas", "Field moves", "Level cap", "TMs", "Move tutors", "Items", "Shops", "Department Store",
+                  "Mining spots"], BadgeUnlocks.categories(1).map(&:first)
+    tm = category(1, "TMs").first
+    assert_equal ["TM57 Charge Beam", ["Julia's gym"], true], [tm.text, tm.detail, tm.done]
+    tutor = category(1, "Move tutors").first
+    assert_equal ["OTS Move Tutor 1", ["Teaches Snore, Bind"], false], [tutor.text, tutor.detail, tutor.done]
+    assert_equal [["Snore", false, ["$500"]], ["Bind", true, ["$500", "Already unlocked"]]],
+                 tutor.goods.map { |r| [r.text, r.done, r.detail] }
+    $Trainer.tutorlist << :SNORE
+    assert category(1, "Move tutors").first.done
+    assert_equal ["Cut"], category(1, "Field moves").map(&:text)
+    assert_equal ["Lv. 25"], category(1, "Level cap").map(&:text)
+    assert_equal ["The Magma Gang Route", "Comes after Corey"], category(1, "Items").first.detail
+    assert_equal ["Grand Stairway", ["Mining spots: 3"]], category(1, "Mining spots").map { |r| [r.text, r.detail] }.first
+  end
+
+  def test_shops_and_floors_open_their_stock_with_prices_as_the_guide_gives_them
+    shop = category(1, "Shops").first
+    assert_equal ["Fire Stone - 2100", "Snover - 600 Coins"], shop.goods.map(&:text)
+    floor = category(1, "Department Store").first
+    assert_equal ["Department Store 2F", ["Leftovers"]], [floor.text, floor.goods.map(&:text)]
+  end
+
+  # The lists are built with AllGen; a game without one of its items or moves just doesn't show that line.
+  def test_what_the_game_lacks_is_left_out
+    assert_equal ["Fire Stone"], category(1, "Items").map(&:text)
+  end
+
+  def test_search_finds_names_places_and_stock_only_in_the_badges_shown
+    assert_equal ["Onyx Arcade"], BadgeUnlocks.search("snover").map(&:text)
+    assert_equal ["OTS Move Tutor 1"], BadgeUnlocks.search("snore").map(&:text)   # a move: its tutor
+    found = BadgeUnlocks.search("FIRE stone")
+    assert_equal ["Fire Stone", "Onyx Arcade"], found.map(&:text)
+    assert_equal "1: Volt Badge (Julia) · Items", found.first.detail.first
+    assert_equal ["Department Store 2F"], BadgeUnlocks.search("leftovers").map(&:text)   # not badge 3's Leftovers
+    assert_empty BadgeUnlocks.search("Neo Onyx")       # badge 3: two ahead
+    assert_empty BadgeUnlocks.search("red orb")        # post-game
+    $Trainer.numbadges = 18
+    assert_equal ["Red Orb"], BadgeUnlocks.search("red orb").map(&:text)
+    assert_empty BadgeUnlocks.search("  ")
+  end
+
+  def test_without_the_lists_file_there_is_nothing_to_show
+    File.delete(BadgeUnlocks::FILE)
+    BadgeUnlocks.forget
+    assert_nil BadgeUnlocks.data
+  end
+
+  def test_the_shipped_lists_load_and_cover_every_badge
+    File.write(BadgeUnlocks::FILE, File.read(File.join(ROOT, BadgeUnlocks::FILE)))
+    BadgeUnlocks.forget
+    data = BadgeUnlocks.data
+    assert_equal 18, data[:badges].size
+    assert_equal (0..18).to_a, data[:entries].map(&:badges).uniq.sort
+    kinds = BadgeUnlocks::KINDS.map(&:first)
+    assert_empty data[:entries].reject { |e| kinds.include?(e.kind) }
+    assert_includes data[:entries].map(&:after).uniq, "post-game"
+    # Each place spelt one way, so reading and search don't split it.
+    names = data[:entries].flat_map { |e| [e.place, (e.key if %i[area mining shop].include?(e.kind))] }.compact.uniq
+    split = names.group_by { |n| n.downcase.gsub(/[^a-z0-9]/, "") }.values.select { |v| v.size > 1 }
+    assert_empty split
+    # One mining line per place and badge.
+    mining = data[:entries].select { |e| e.kind == :mining }.map { |e| [e.key, e.badges, e.after] }
+    assert_equal mining.uniq, mining
+  end
+
+  def test_the_pokegear_has_an_unlocks_button
+    scene = Scene_Pokegear.new
+    scene.setup
+    assert_includes scene.instance_variable_get(:@buttons), "Unlocks"
+  end
+
+  # The screen's lists: Search, then each badge shown, the newest badge picked and the next one marked; a badge opens
+  # its categories, a category its lines, a shop its stock.
+  def test_the_screen_goes_from_badges_to_categories_to_lines
+    scene = Scene_BadgeUnlocks.new(4)
+    view = scene.send(:badge_view)
+    assert_equal ["Search", "Before the first badge", "1: Volt Badge (Julia)", "2: Canopy Badge (Florinia)"],
+                 view.rows.map(&:text)
+    assert_equal [2, [false, false, false, true]], [view.index, view.rows.map { |r| !!r.next }]
+    categories = scene.send(:open, view.rows[2])
+    assert_equal "1: Volt Badge (Julia)", categories.title
+    assert_equal "TMs (1)", categories.rows[3].text
+    shops = scene.send(:open, categories.rows[6])
+    stock = scene.send(:open, shops.rows.first)
+    assert_equal ["Onyx Arcade", 2], [stock.title, stock.rows.size]
+    assert_nil scene.send(:open, stock.rows.first)
+  end
+
+  def drawn_screen(view)
+    scene = Scene_BadgeUnlocks.new
+    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
+    scene.instance_variable_set(:@views, [view])
+    $drawn = []
+    scene.send(:refresh)
+    $drawn
+  end
+
+  # Long shop names and titles drop to the small font; long details wrap; past eight lines it says there's more.
+  def test_the_screen_draws_long_words_so_they_fit
+    shop = "Sweet Scent Flowers (Middle) (0-12 Badges) Extra"
+    rows = [BadgeUnlocks::Row.new(text: shop, detail: ["word " * 30], goods: [])] +
+           (1..9).map { |i| BadgeUnlocks::Row.new(text: "Item #{i}", detail: []) }
+    drawn = drawn_screen(Scene_BadgeUnlocks::View.new("A title long enough to reach the back badge", rows, 0, 0))
+    assert_includes drawn, ["A title long enough to reach the back badge", 12, 6, true]
+    assert_includes drawn, [shop, 20, 44, true]
+    assert_includes drawn, ["Item 1", 20, 68, false]
+    refute(drawn.any? { |t| t[0] == "Item 9" })
+    assert(drawn.any? { |t| t[0] == "More below" })
+    details = drawn.select { |t| t[0].start_with?("word") }
+    assert_equal [284, 306, 328], details.map { |t| t[2] }
+    assert(details.all? { |t| t[0].size * 7 <= 472 })
+  end
+
+  def test_the_screen_says_so_when_the_lists_are_missing
+    File.delete(BadgeUnlocks::FILE)
+    BadgeUnlocks.forget
+    view = Scene_BadgeUnlocks.new.send(:badge_view)
+    assert_empty view.rows
+    assert_match(/missing/, view.empty)
+  end
+end

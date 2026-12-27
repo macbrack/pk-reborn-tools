@@ -61,12 +61,7 @@ class Scene_Pokegear
 end
 class Win; attr_accessor :index; end
 class Bag; def pbQuantity(_); 1; end; end
-module Graphics; def self.height; 384; end; end
 Color = Struct.new(:r, :g, :b)
-class PokegearButton
-  attr_reader :y
-  def initialize(x, y, name = "", index = 0, viewport = nil); @y = y; end
-end
 def pbPlayDecisionSE; end
 
 load_core
@@ -355,19 +350,5 @@ class PokegearButtonsTest < Minitest::Test
     scene.sprites["command_window"].index = 0
     scene.checkChoice
     assert $base_called
-  end
-
-  def test_up_to_eight_buttons_keep_the_games_places
-    RebornPokegear.count = 8
-    assert_equal 14, PokegearButton.new(118, 14, "x", 0).y
-  end
-
-  # Field Notes, PULSE Dex and five more of the game's, plus the pack's two: AllGen's spacing would start at -10.
-  def test_nine_buttons_fit_on_screen
-    RebornPokegear.count = 9
-    ys = (0...9).map { |i| PokegearButton.new(118, 206 - 9 * 24 + i * 44, "x", i).y }
-    assert_equal 2, ys.first
-    assert_operator ys.last + RebornPokegear::BUTTON_HEIGHT, :<=, 384
-    assert_equal [41], ys.each_cons(2).map { |a, b| b - a }.uniq
   end
 end

@@ -1,0 +1,156 @@
+require_relative 'support/game'
+require 'tmpdir'
+require_relative '../tools/unlocks'
+
+# tools/unlocks.rb's own rules, on made-up sheet sections and a made-up walkthrough (the full build needs the game).
+class UnlocksToolTest < Minitest::Test
+  # Corey and Kiki give no badge, so their sections share a count with the leader after them.
+  def test_sheet_sections_count_the_badges_before_them
+    assert_equal [0, nil], Unlocks.section('001 - Julia')
+    assert_equal [1, nil], Unlocks.section('002 - Florinia')
+    assert_equal [2, nil], Unlocks.section('003 - Corey')
+    assert_equal [2, 'after Corey'], Unlocks.section('004 - Shelly')
+    assert_equal [3, nil], Unlocks.section('005 - Shade')
+    assert_equal [4, nil], Unlocks.section('006 - Kiki')
+    assert_equal [4, 'after Kiki'], Unlocks.section('007 - Aya')
+    assert_equal [14, nil], Unlocks.section('015 - Titania')
+    assert_equal [15, nil], Unlocks.section('016 - Amaria')
+    assert_equal [17, nil], Unlocks.section('Saphira')
+    assert_equal [18, nil], Unlocks.section('019 - Elite 4')
+    assert_equal [18, 'post-game'], Unlocks.section('Post-game')
+    assert_equal [0, nil], Unlocks.section('Starters')
+    assert_nil Unlocks.section('N/A')
+    assert_nil Unlocks.section('Eeveelutions')
+    assert_equal Unlocks::LEADERS.size, Unlocks::BADGES.size
+  end
+
+  def test_names_match_whatever_their_accents_and_spacing
+    assert_equal Unlocks.norm('Poké Phial'), Unlocks.norm('POKE PHIAL')
+  end
+
+  def test_prices_say_money_only_for_numbers
+    assert_equal ['$500', '3 Red Shards', nil], [Unlocks.price(500), Unlocks.price('3 Red Shards'), Unlocks.price(nil)]
+  end
+
+  def walkthrough(files)
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, 'LICENSE'), 'MIT Non-AI Amendment License')
+      dir = File.join(root, 'src/_raw/reborn')
+      FileUtils.mkdir_p(dir)
+      names = (1..19).map { |n| format('main_ep_%02d.md', n) } + (1..9).map { |n| format('post_ep_%02d.md', n) }
+      names.each { |n| File.write(File.join(dir, n), files[n] || '') }
+      walk = Unlocks::Walkthrough.new(dir)
+      assert_equal 'MIT Non-AI Amendment License', walk.license   # its notice goes in the built file
+      yield walk
+    end
+  end
+
+  def all_badges
+    Unlocks::BADGES.map { |b| "You'll get the *#{b} Badge*.\n" }.join
+  end
+
+  def test_the_walkthrough_counts_a_badge_from_where_it_is_handed_over
+    first = <<~MD
+      # Episode 1
+      ## Peridot Ward
+      Grab the *Fire Stone*, *Leaf Stone* here.
+      !shop("Default Mart (0 Badges)", ["Potion", ["Poke Ball", 200]])
+      ## Volt Badge
+      Talk to Julia for the *Battle Pass*.
+      You'll get the *Volt Badge* and *TM57 Charge Beam*.
+      ## Onyx Ward
+      !tutor("OTS Move Tutor 1", [["Snore", 500]])
+    MD
+    rest = Unlocks::BADGES.drop(1).map { |b| "You'll get the *#{b} Badge*.\n" }.join
+    walkthrough('main_ep_01.md' => first, 'main_ep_19.md' => rest, 'post_ep_01.md' => "## Aegir Cave\n*Red Orb*\n") do |w|
+      got = w.finds.map { |f| [f.badges, f.place, f.text] }
+      assert_includes got, [0, 'Peridot Ward', 'Fire Stone']
+      assert_includes got, [0, 'Volt Badge', 'Battle Pass']
+      assert_includes got, [1, 'Volt Badge', 'TM57 Charge Beam']
+      assert_equal [[0, 'Peridot Ward', 'Default Mart (0 Badges)', [['Potion', nil], ['Poke Ball', 200]]]],
+                   w.shops.map { |s| [s.badges, s.place, s.label, s.goods] }
+      assert_equal [[1, 'OTS Move Tutor 1', [['Snore', 500]]]], w.tutors.map { |t| [t.badges, t.label, t.goods] }
+      red = w.finds.find { |f| f.text == 'Red Orb' }
+      assert_equal [18, 'post-game', 'Aegir Cave'], [red.badges, red.after, red.place]
+    end
+  end
+
+  def test_italic_spans_are_read_one_by_one
+    walkthrough('main_ep_01.md' => "## A\nGet *Fire Stone* and *Leaf Stone*, not **bold**.\n#{all_badges}") do |w|
+      assert_equal ['Fire Stone', 'Leaf Stone'], w.finds.first(2).map(&:text)
+      refute_includes w.finds.map(&:text), 'bold'
+    end
+  end
+
+  def test_a_walkthrough_missing_a_badge_is_refused
+    error = assert_raises(RuntimeError) { walkthrough('main_ep_01.md' => "*Volt Badge*\n") {} }
+    assert_match(/1 of 18 badges/, error.message)
+  end
+
+  # A made-up game: map id => [name, parent id, mining spots]. The Builder reads the real data/unlocks/ files.
+  class FakeGame
+    MAPS = {
+      1 => ['Citrine Mountain 1F', 0, 0], 2 => ['Beryl Ward', 0, 0], 3 => ['Beryl Cemetery', 0, 0],
+      4 => ['Peridot Ward', 0, 0], 9 => ['Aventurine Region', 0, 0], 10 => ['Route 1', 9, 0], 5 => ['Route 2', 10, 0],
+      6 => ['New World', 5, 0], 11 => ['Big Top', 0, 0], 12 => ['Glitch City', 11, 0], 13 => ['Mt Moon', 12, 0],
+      7 => ['Tanzan Depths 1F', 0, 2], 8 => ['Tanzan Depths B1F', 0, 3]
+    }.freeze
+    def maps; MAPS.to_h { |id, (_, _, spots)| [id, (1..spots).map { |e| [e, ['pbMiningGame']] }] }; end
+    def map_name(id); MAPS[id][0]; end
+    def region?(_); false; end
+    def item(name); name.to_s.upcase.gsub(/[^A-Z0-9]/, '').to_sym; end
+    def names_up(id)
+      names = []
+      while id && MAPS[id]
+        names << MAPS[id][0]
+        id = MAPS[id][1]
+      end
+      names
+    end
+    def names_under(id); MAPS.select { |_, (_, parent)| parent == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }; end
+  end
+
+  def builder
+    walk = Struct.new(:finds, :shops, :tutors).new([], [], [])
+    Unlocks::Builder.new(FakeGame.new, walk)
+  end
+
+  def test_location_cells_become_the_games_map_names
+    b = builder
+    assert_equal ['Citrine Mountain'], b.send(:cell_places, 'Citrine Mountain 1F, 3F')
+    assert_equal ['Beryl Ward', 'Beryl Cemetery'], b.send(:cell_places, 'Beryl Ward/Cemetery')   # place_names.csv
+    assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Peridot Ward Renovated')
+    assert_equal ['Peridot Ward (renovated)'], b.send(:cell_places, 'Neo Peridot Ward')
+    assert_equal ['New World: Route 2'], b.send(:cell_places, 'New World - Route 2')
+    assert_equal ['Glitch City: Mt Moon'], b.send(:cell_places, 'Glitch City - Mt Moon')
+    assert_equal [], b.send(:cell_places, 'Eeveelutions')
+    assert_empty b.problems
+  end
+
+  def test_a_place_that_is_no_map_fails_the_build
+    b = builder
+    assert_equal [], b.send(:cell_places, 'Nowhere Land')
+    assert_equal [], b.send(:cell_places, 'New World - Rute 2')
+    assert_equal [], b.send(:cell_places, 'New World - Aventurine Region')   # higher up than where it's reached from
+    assert_equal [], b.send(:cell_places, 'Glitch City - Big Top')           # above Glitch City, not in it
+    assert_equal 4, b.problems.size
+    assert_match(/Nowhere Land is no map/, b.problems.first)
+  end
+
+  def test_mining_spots_add_up_per_place
+    b = builder
+    b.send(:mining)
+    assert_equal [['Tanzan Depths', 5]], b.entries.map { |e| [e.key, e.extra] }
+  end
+
+  def test_a_place_spelt_two_ways_fails_the_build
+    b = builder
+    b.send(:add, 1, :tm, :TM01, 'Onyx Arcade', nil, nil, nil)
+    b.send(:add, 2, :item, :X, 'Onyx arcade', nil, nil, nil)
+    b.send(:add, 2, :item, :Y, "Onyx Trainer's School", nil, nil, nil)   # mended by place_names.csv
+    b.send(:one_spelling)
+    assert_equal ["Onyx Trainers' School"], [b.entries.last.place]
+    assert_equal 1, b.problems.size
+    assert_match(%r{Onyx Arcade / Onyx arcade}, b.problems.first)
+  end
+end
