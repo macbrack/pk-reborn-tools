@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.13.0 - 2026-12-27
+- Encounters: a new "Static Pokémon" page lists the one-off Pokémon standing on screen that you can walk up to and battle, with their levels. Hidden and disguised ones stay a surprise.
+
 ## 1.12.0 - 2026-12-27
 - The Encounters list now puts what you can meet nearby right after what you can meet where you stand: grass, water to surf or fish, and Headbutt trees or Rock Smash rocks on screen around you get pages marked "nearby", before the rest of the map.
 
