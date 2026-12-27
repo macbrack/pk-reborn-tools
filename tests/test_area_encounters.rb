@@ -18,7 +18,8 @@ class Encounters
   def isGrass?; grass; end
   def isEncounterPossibleHere?; possible; end
 end
-Event = Struct.new(:name, :list, :x, :y)
+Event = Struct.new(:name, :list, :x, :y, :trigger, :character_name, :transparent)
+Cmd = Struct.new(:code, :parameters)   # RPG::EventCommand
 class Player
   attr_accessor :facing
   def x; 5; end
@@ -211,9 +212,67 @@ class AreaEncountersTest < Minitest::Test
     assert_equal ["Old Rod (nearby)", "Walking", "Surfing"], pages.map(&:title)
   end
 
+  # A static Pokémon standing on the map: its live page's script and sprite, set off by the player (trigger 0).
+  def static(script, sprite, x: 7, y: 5, trigger: 0, transparent: false)
+    lines = script.split("\n")
+    list = [Cmd.new(355, [lines.first])] + lines.drop(1).map { |l| Cmd.new(655, [l]) } + [Cmd.new(0, [])]
+    Event.new("EV001", list, x, y, trigger, sprite, transparent)
+  end
+
+  def test_static_pokemon_on_screen_get_a_nearby_page_closest_first
+    @map.Headbutt = { PINECO: [[100, 10, 10]] }
+    $game_map.events[1] = static("pbWildBattle(:PYUKUMUKU,32)", "pkmn_pyukumuku", x: 12)
+    $game_map.events[2] = static("pbWildBattle(:PYUKUMUKU,20)", "pkmn_pyukumuku", x: 9)
+    $game_map.events[3] = static("pokemon = pbGenerateWildPokemon(:SPIRITOMB, 40)\npokemon.pbLearnMove(:FOULPLAY)\n" \
+                                 "pbWildBattleObject(pokemon)", "pkmn_spiritomb", x: 5, y: 3)
+    $game_map.events[4] = static("pbWildBattle(:HEATMOR,40)", "pkmn_heatmor", x: 14)   # 9 across: off screen
+    page = pages.first
+    assert_equal ["Static Pokémon (nearby)", "Walk up to battle", false, true],
+                 [page.title, page.note, page.now, page.near]
+    assert_equal [[:SPIRITOMB, 40, 40, nil, 1], [:PYUKUMUKU, 20, 32, nil, 2]],
+                 page.entries.map { |e| [e.species, e.min, e.max, e.chance, e.count] }
+    assert_equal ["Static Pokémon (nearby)", "Headbutt"], pages.map(&:title)
+  end
+
+  # What the game hides stays hidden: no sprite, a sprite of something else, a cutscene's battle, a page not live.
+  def test_hidden_disguised_and_locked_statics_stay_off_the_page
+    $game_map.events[1] = static("pbWildBattle(:KECLEON,65)", "")                      # invisible
+    $game_map.events[2] = static("pbWildBattle(:MAGCARGO,35)", "rocksmash3")           # a rock
+    $game_map.events[3] = static("pbWildBattle(:AMOONGUSS,75)", "pkmn_foongus")        # looks like a Foongus
+    $game_map.events[4] = static("pbWildBattle(:RAYQUAZA,70)", "pkmn_rayquaza", trigger: 3)   # autorun cutscene
+    $game_map.events[5] = static("pbWildBattle(:MEW,50)", "pkmn_mew", transparent: true)
+    $game_map.events[6] = Event.new("EV006", nil, 6, 5, nil, "")   # beaten and erased: no live page
+    $game_map.events[7] = static("Kernel.pbMessage(\"Zzz...\")", "pkmn_snorlax")    # a Pokémon that only talks
+    assert_empty pages
+    assert_empty AreaEncounters.surroundings.select { |kind, on| kind == :static && on }
+  end
+
+  def test_facing_a_static_marks_its_page_now_and_a_double_battle_shows_who_the_sprite_shows
+    @map.OldRod = { MAGIKARP: [[100, 5, 10]] }
+    $game_map.events[1] = static("pbDoubleWildBattle(:WHISMUR, 5, :LOUDRED, 20)", "pkmn_whimsur", x: 5, y: 6)
+    $game_player.facing = $game_map.events[1]
+    assert_equal [["Static Pokémon (now)", true], ["Old Rod", false]], pages.map { |p| [p.title, p.now] }
+    assert_equal [[:WHISMUR, 5]], pages.first.entries.map { |e| [e.species, e.min] }
+  end
+
+  def test_the_screen_counts_statics_and_keeps_chances_for_tables
+    scene = Scene_AreaEncounters.new
+    entry = AreaEncounters::Entry
+    assert_equal ["x2", nil, "30%", "<1%"],
+                 [entry.new(:A, 0, 5, 5, nil, 2), entry.new(:A, 0, 5, 5, nil, 1), entry.new(:A, 0, 5, 5, 30.2),
+                  entry.new(:A, 0, 5, 5, 0.4)].map { |e| scene.send(:tally, e) }
+  end
+
   def test_nothing_on_a_map_without_data
     $cache.mapdata.clear
     assert_empty pages
+  end
+
+  # A legendary's room or a house with one Pokémon standing in it has no encounter tables, only the static one.
+  def test_a_static_shows_on_a_map_without_encounter_data
+    $cache.mapdata.clear
+    $game_map.events[1] = static("pbWildBattle(:REGICE,45)", "pkmn_regice")
+    assert_equal [["Static Pokémon", [:REGICE]]], pages.map { |p| [p.title, p.entries.map(&:species)] }
   end
 
   # Lycanroc's form follows the hour the page is about, not the hour the screen is opened.

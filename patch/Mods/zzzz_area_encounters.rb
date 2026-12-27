@@ -2,8 +2,9 @@
 # map the player is on, by method: walking (each time-of-day table its own page), surfing, cave, each rod, Headbutt and
 # Rock Smash. Every method the map has gets a page. The ones that apply from the spot the player stands on right now
 # (the hour, the water or tree they face) come first, marked "now"; then the ones within reach on screen around them
-# (grass, water, a Headbutt tree or Rock Smash rock in view), marked "nearby"; then the rest of the map. Nothing about
-# encounters changes.
+# (grass, water, a Headbutt tree or Rock Smash rock in view), marked "nearby"; then the rest of the map. Static
+# Pokémon standing on screen (one-off wild battles placed on the map) get a page of their own while in view. Nothing
+# about encounters changes.
 # With a draft in force through the draft connector, each icon carries the connector's mark: a gold check on a drafted
 # species, a red X on an undrafted one (or only one of them, or none, by the player's Draft Checks choice in Options).
 #
@@ -11,7 +12,9 @@
 #  - walking and surfing: PokemonEncounters#pbEncounterType, #isEncounterPossibleHere? and #pbGenerateEncounter's
 #    rate check (patch/Mods/Encounters.rb under AllGen, Scripts/Encounters.rb without);
 #  - fishing: the rods' guard in ItemHandlers::UseInField[:OLDROD] (Scripts/ItemEffects.rb);
-#  - Headbutt and Rock Smash: the "HeadbuttTree" and "Rock" event checks in Scripts/HiddenMoves.rb.
+#  - Headbutt and Rock Smash: the "HeadbuttTree" and "Rock" event checks in Scripts/HiddenMoves.rb;
+#  - static Pokémon: map events whose live page calls pbWildBattle, pbDoubleWildBattle or pbGenerateWildPokemon
+#    (for pbWildBattleObject) in a script command (Scripts/Field.rb).
 # Weather never changes Reborn's encounter tables, so there are no weather pages.
 
 module AreaEncounters
@@ -21,11 +24,17 @@ module AreaEncounters
 
   NEARBY = [8, 6]   # tiles across and down from the player that count as nearby: about the 512x384 screen
 
+  # A static Pokémon's battle in an event's script: the species and level of each Pokémon it fights.
+  STATIC_CALL = /pb(?:Double)?WildBattle\(\s*:(\w+)\s*,\s*(\d+)(?:\s*,\s*:(\w+)\s*,\s*(\d+))?|pbGenerateWildPokemon\(\s*:(\w+)\s*,\s*(\d+)/
+  SCRIPT = [355, 655].freeze   # the event commands that hold a script: its first line and the lines after it
+  BY_PLAYER = [0, 1, 2].freeze   # event triggers the player sets off (action, player touch, event touch)
+
   # One list on the screen. `now`: it applies from this spot right now. `near`: what it needs (`kind`, a key of
   # surroundings) is on screen around the player.
   Page = Struct.new(:title, :note, :now, :entries, :kind, :near)
-  # One species in a table: its form (for the icon), its level range and its chance in percent (a Float).
-  Entry = Struct.new(:species, :form, :min, :max, :chance)
+  # One species in a table: its form (for the icon), its level range and its chance in percent (a Float). A static
+  # Pokémon has no chance; `count` says how many of that species stand on screen.
+  Entry = Struct.new(:species, :form, :min, :max, :chance, :count)
 
   # A species' wild form as the game picks it (its OnCreation code), as of `time`. Random picks show the first form.
   class FormClock
@@ -44,14 +53,14 @@ module AreaEncounters
 
   class << self
     # Every page for this map, whether or not it applies from the spot the player stands on: walking (a page per
-    # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them.
-    # The ones that apply right now come first, then the nearby ones, then the rest. Empty where the map has nothing.
+    # time-of-day table), surfing, cave, each rod, Headbutt and Rock Smash, wherever the map has encounters for them,
+    # and the static Pokémon on screen (on any map, tables or not). The ones that apply right now come first, then the
+    # nearby ones, then the rest. Empty where there is nothing.
     def pages
       map = $cache.mapdata[$game_map.map_id]
-      return [] unless map
       now = pbGetTimeNow
-      here = step_type(map, now)
-      list = (walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now)).compact
+      list = map ? table_pages(map, now) : []
+      list = (list + [static_page(now)]).compact
       around = surroundings
       list.each do |p|
         p.near = !p.now && !!around[p.kind]
@@ -60,8 +69,15 @@ module AreaEncounters
       list.each_with_index.sort_by { |p, i| [p.now ? 0 : p.near ? 1 : 2, i] }.map(&:first)
     end
 
+    # The pages of the map's encounter tables.
+    def table_pages(map, now)
+      here = step_type(map, now)
+      walking_pages(map, now, here) + stepping_pages(map, now, here) + facing_pages(map, now)
+    end
+
     # What is on screen around the player (NEARBY): :grass, :water (water to surf), :fishing (water or Grime a rod
-    # could fish), :headbutt and :rock (a Headbutt tree or Rock Smash rock not yet used), and :cave on a cave map,
+    # could fish), :headbutt and :rock (a Headbutt tree or Rock Smash rock not yet used), :static (a static Pokémon
+    # to battle), and :cave on a cave map,
     # where every step counts. The same tile and event tests as the walking, rod and field move checks. Steps follow
     # pbEncounterType: on a cave map grass draws the cave table, and with wild battles off no step draws at all.
     def surroundings
@@ -86,13 +102,37 @@ module AreaEncounters
           found[:fishing] = true if pbIsWaterTag?(tag) || pbIsGrimeTag?(tag)
         end
       end
-      $game_map.events.each_value do |event|
-        next unless (event.x - px).abs <= NEARBY[0] && (event.y - py).abs <= NEARBY[1]
+      on_screen.each do |event|
         next unless event.list && event.list.length > 1
         found[:headbutt] = true if event.name == "HeadbuttTree"
         found[:rock] = true if event.name == "Rock"
+        found[:static] = true if statics(event).any?
       end
       found
+    end
+
+    # The map's events within NEARBY of the player, closest first.
+    def on_screen
+      px = $game_player.x
+      py = $game_player.y
+      near = $game_map.events.values.select { |e| (e.x - px).abs <= NEARBY[0] && (e.y - py).abs <= NEARBY[1] }
+      near.sort_by { |e| (e.x - px).abs + (e.y - py).abs }
+    end
+
+    # The static Pokémon an event fights right now, as [species, level] pairs: only from its live page (so one not
+    # yet unlocked or already beaten, which the game turns to another page or erases, gives none), only one the
+    # player can walk up to, and only the species its sprite shows. That leaves out the surprises the game hides on
+    # purpose: invisible ones (Kecleon), ones disguised as something else (a Magcargo rock, an item that is an
+    # Amoonguss, a Teddiursa that is a Zorua) and battles a cutscene starts. A visible one whose battle waits on an
+    # item or a story step inside its script (about a fifth of them) still shows: its sprite gives it away already.
+    def statics(event)
+      return [] unless event.list && BY_PLAYER.include?(event.trigger) && !event.transparent
+      shown = event.character_name.to_s[/\Apkmn_([a-z]{3})/i, 1]
+      return [] unless shown
+      text = event.list.select { |c| SCRIPT.include?(c.code) }.map { |c| c.parameters[0].to_s }.join("\n")
+      text.scan(STATIC_CALL).flat_map { |m| m.compact.each_slice(2).to_a }
+          .map { |species, level| [species.upcase.to_sym, level.to_i] }
+          .select { |species, _| species.to_s[0, 3].casecmp?(shown) && $cache.pkmn[species] }
     end
 
     # The table a step from this spot draws from at `time`, as pbEncounterType picks it, or nil when no step here
@@ -145,6 +185,18 @@ module AreaEncounters
                     kind: :headbutt)
       found << page(map, :RockSmash, "Rock Smash", "1 in 4 rocks hides one", now,
                     now: !!(live && event.name == "Rock"), kind: :rock)
+    end
+
+    # The static Pokémon on screen, closest first, one entry per species. Marked now when the player faces one.
+    def static_page(now)
+      found = on_screen.flat_map { |event| statics(event) }
+      return nil if found.empty?
+      entries = found.group_by(&:first).map do |species, list|
+        levels = list.map(&:last)
+        Entry.new(species, form_of(species, now), levels.min, levels.max, nil, list.size)
+      end
+      facing = $game_player.pbFacingEvent
+      Page.new("Static Pokémon", "Walk up to battle", !!(facing && statics(facing).any?), entries, :static)
     end
 
     # True when a rod would work from here.
@@ -315,11 +367,17 @@ class Scene_AreaEncounters
       levels = entry.min == entry.max ? _INTL("Lv. {1}", entry.min) : _INTL("Lv. {1}-{2}", entry.min, entry.max)
       small << [getMonName(entry.species, entry.form), middle, y + 56, 2, WHITE, SHADOW]
       small << [levels, middle, y + 72, 2, WHITE, SHADOW]
-      chance = entry.chance < 1 ? _INTL("<1%") : _INTL("{1}%", entry.chance.round)
-      small << [chance, middle, y + 86, 2, GOLD, SHADOW]
+      shown = tally(entry)
+      small << [shown, middle, y + 86, 2, GOLD, SHADOW] if shown
     end
     small << [_INTL("More below"), Graphics.width / 2, Graphics.height - 18, 2, GOLD, SHADOW] if @row < last_row
     pbDrawTextPositions(bitmap, small)
+  end
+
+  # A table entry's chance, or how many of a static Pokémon stand on screen when it's more than one.
+  def tally(entry)
+    return (_INTL("x{1}", entry.count) if entry.count > 1) unless entry.chance
+    entry.chance < 1 ? _INTL("<1%") : _INTL("{1}%", entry.chance.round)
   end
 
   def draw_icon(bitmap, entry, x, y)
