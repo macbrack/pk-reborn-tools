@@ -12,7 +12,8 @@
 # already used up (a ball picked up, a gift taken) are skipped. The Guide's lists say which map events stand for each
 # entry (tools/unlocks.rb reads them from the maps).
 #
-# The search runs a little each frame (a Fiber), so the game never stalls while it looks. The target lasts until the
+# The search runs a little each frame (a Fiber), so the game keeps going while it looks; reading one map is the most
+# a frame holds (a few milliseconds, under a tenth of a second for the biggest). The target lasts until the
 # player stops it, gets the item, or plays another save; it never goes in a save.
 module GuideArrow
   STEPS = { 2 => [0, 1], 4 => [-1, 0], 6 => [1, 0], 8 => [0, -1] }.freeze
@@ -191,10 +192,13 @@ module GuideArrow
       [:none, nil, nil, nil, nil]
     end
 
-    # The map's view for this search, made the first time the search reaches it.
+    # The map's view for this search, made the first time the search reaches it; a frame's time spent making maps
+    # hands control back like the search does.
     def area(map_id)
       return @areas[map_id] if @areas.key?(map_id)
       @areas[map_id] = Area.build(self, map_id)
+      @deadline = Fiber.yield(nil) if @deadline && clock > @deadline
+      @areas[map_id]
     end
 
     def surf?
@@ -377,17 +381,20 @@ module GuideArrow
     def bump(area, x, y, nx, ny, dir)
       area.events_at(nx, ny).flat_map do |ev|
         next [] unless [1, 2].include?(ev.trigger) && !over_trigger?(area, ev)
-        landings(area, ev, x, y, dir)
+        landings(area, ev, x, y, dir).grep(Array)
       end
     end
 
     # On a tile after a step: touch events here run; a crest carries the player down, ice and conveyors slide them.
+    # A touch event it can't follow (a guard that may turn the player back) closes the tile.
     def arrive(area, x, y, dir, cost)
-      moved = area.events_at(x, y).flat_map do |ev|
+      ran = area.events_at(x, y).flat_map do |ev|
         next [] unless [1, 2].include?(ev.trigger) && over_trigger?(area, ev)
         landings(area, ev, x, y, dir)
       end
+      moved = ran.grep(Array)
       return moved.map { |to, c| [to, c - 1 + cost] } unless moved.empty?   # the step itself set it off
+      return [] if ran.include?(:unknown)
       tag = area.tag(x, y)
       if tag == PBTerrain::WaterfallCrest && dir == 2   # Kernel.pbDescendWaterfall
         y += 1 while area.valid?(x, y + 1) && waterfall?(area.tag(x, y))
@@ -428,9 +435,11 @@ module GuideArrow
       tag == PBTerrain::Waterfall || tag == PBTerrain::WaterfallCrest
     end
 
-    # Where running the event can leave the player: [node, cost] for each way it moves them.
+    # Where running the event can leave the player: [node, cost] for each way it moves them, and :unknown for a way
+    # it can't follow.
     def landings(area, ev, x, y, dir)
       Script.new(self, area, ev, dir).run.filter_map do |to|
+        next :unknown if to == :unknown
         next unless to.is_a?(Array)
         map_id = to[0] || area.id
         next if map_id == area.id && to[1] == x && to[2] == y
@@ -586,8 +595,8 @@ module GuideArrow
       @dir = dir
     end
 
-    # Every way the event can end: [map or nil for this one, x, y] where it leaves the player, :erased, and
-    # {variable => value} for each set of the player's choices. Empty when it can't tell.
+    # Every way the event can end: [map or nil for this one, x, y] where it leaves the player, :erased, :unknown for a
+    # way it can't follow, and {variable => value} for each set of the player's choices.
     def run
       @out = []
       @runs = 0
@@ -623,7 +632,7 @@ module GuideArrow
             return
           end
           result = condition(cmd.parameters, face, vars)
-          return if result.nil?
+          return finish(:unknown, vars, picked) if result.nil?
           taken[cmd.indent] = result
           unless result
             index = past(list, index)
@@ -637,7 +646,7 @@ module GuideArrow
         when 115 then break   # exit event processing
         when 122 then control(cmd.parameters, vars)
         when 201   # transfer player (to a fixed place only)
-          return finish(cmd.parameters[0] == 0 ? [cmd.parameters[1], cmd.parameters[2], cmd.parameters[3]] : nil, vars, picked)
+          return finish(cmd.parameters[0] == 0 ? [cmd.parameters[1], cmd.parameters[2], cmd.parameters[3]] : :unknown, vars, picked)
         when 209   # move route, on the player only
           if cmd.parameters[0] == -1
             x, y, face = route(cmd.parameters[1], x, y, face)

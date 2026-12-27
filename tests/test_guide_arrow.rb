@@ -309,6 +309,16 @@ class GuideArrowTest < Minitest::Test
     assert_equal :none, find([[2, 1]])[0]
   end
 
+  # A guard on the way that turns the player back unless a condition it can't read holds: never walked through.
+  def test_a_tile_that_may_turn_the_player_back_is_closed
+    back = RPG::MoveRoute.new([RPG::MoveCommand.new(13, [])])
+    guard = event(2, 1, 0, page([cmd(111, 0, 12, "$game_variables[50] >= 3"), cmd(411, 0), cmd(101, 1, "Not yet."),
+                                 cmd(209, 1, -1, back), cmd(412, 0)], trigger: 1))
+    map(1, ['...'], guard, ball(1, 2, 0))
+    stand(1, 0, 0)
+    assert_equal :none, find([[1, 1]])[0]
+  end
+
   def test_map_edges_lead_into_the_connected_map
     map(1, ['...'])
     map(3, ['...'], ball(1, 2, 0))
@@ -494,6 +504,18 @@ class GuideArrowTest < Minitest::Test
     frames += 1 while (result = fiber.resume(0)).nil?   # a deadline already past: one slice a frame
     assert_operator frames, :>, 10
     assert_equal 397, result[3].last
+  end
+
+  def test_a_target_on_many_maps_makes_them_a_few_a_frame
+    (1..6).each { |id| map(id, ['...'], ball(1, 2, 0)) }
+    stand(1, 0, 0)
+    target = GuideArrow::Target.new("Potion", (2..6).map { |id| [id, 1] }, ":POTION", nil, false)
+    finder = GuideArrow::Finder.new(target)
+    fiber = Fiber.new { |deadline| finder.search(GuideArrow::Finder.key(1, 0, 0), deadline) }
+    frames = 1
+    frames += 1 while (result = fiber.resume(0)).nil?
+    assert_operator frames, :>=, 5   # one map made a frame when time is up
+    assert_equal :none, result[0]
   end
 
   def test_reloading_the_scripts_neither_stacks_nor_loops
