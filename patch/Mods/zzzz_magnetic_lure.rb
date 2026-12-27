@@ -1,13 +1,14 @@
-# Magnetic Lure: with a draft in force, the lure pulls in the player's drafted Pokémon first.
+# Magnetic Lure: with a draft in force, the lure pulls in the player's drafted Pokémon ahead of the rest.
 #
 # The game's lure (PokemonEncounters#pbForceEncounterUncapturedPkmn, AllGen's patch/Mods/Encounters.rb): while the
 # party leader holds a Magnetic Lure, each wild encounter is picked evenly among the map's entries the player hasn't
-# caught (forms that differ count apart), and the normal odds apply once all are caught. This file puts drafted
-# species ahead of that, so on a map with any of them the lure finds:
+# caught (forms that differ count apart), and the normal odds apply once all are caught. With a draft, the order is
+# MacLeod's (2026-12-27):
 #   1. a drafted species not caught yet,
-#   2. else any drafted species (another chance at a better one, or the next stage's evolver),
-#   3. else the game's own pick: an uncaught species, then the normal odds.
-# Each tier is picked evenly among its entries, like the game's. Drafted means the draft connector's roster lets it
+#   2. else an undrafted species not caught yet (the game's own pick),
+#   3. else a drafted species already caught (another chance at a better one),
+#   4. else the normal odds, as the game's lure does once everything there is caught.
+# Tiers 1 to 3 are each picked evenly among their entries, like the game's. Drafted means the draft connector's roster lets it
 # battle (DraftRoster.drafted?: a pick is a whole family, so a drafted Pokémon's pre-evolutions count, and a regional
 # form drafted on its own is told apart from the base form).
 #
@@ -31,25 +32,29 @@ module MagneticLure
       data && DraftRoster.drafted?(data.dexnum, form)
     end
 
-    # The drafted entry the lure pulls in (tiers 1 and 2 above), nil when the map has none.
-    def pick(encounters, entries, chances)
-      drafted = []
+    # The map's drafted entries that can appear, and their odds.
+    def drafted(encounters, entries, chances)
+      found = []
       odds = []
       entries.each_with_index do |entry, i|
         next if entry.nil? || chances[i].nil? || chances[i] <= 0 || !drafted?(encounters, entry)
-        drafted << entry
+        found << entry
         odds << chances[i]
       end
-      return nil if drafted.empty?
-      encounters.pbFilterKnownPkmnFromEncounter(odds, drafted) || drafted[rand(drafted.length)]
+      [found, odds]
     end
   end
 end
 
+# Tier 2 and 4 are the game's own lure: once no drafted species there is uncaught, its uncaught pick can only find
+# an undrafted one, and it returns nil (the normal odds) when everything is caught.
 RebornHook.around('PokemonEncounters', :pbForceEncounterUncapturedPkmn, :magnetic_lure) do |game, encounters, chances|
-  if pbShouldFilterKnownPkmnFromEncounter? && MagneticLure.drafting? &&
-     (entry = MagneticLure.pick(self, encounters, chances))
-    next [entry[0], pbGetEncounterLevel(entry)]
-  end
-  game.call(encounters, chances)
+  next game.call(encounters, chances) unless pbShouldFilterKnownPkmnFromEncounter? && MagneticLure.drafting?
+  drafted, odds = MagneticLure.drafted(self, encounters, chances)
+  entry = pbFilterKnownPkmnFromEncounter(odds, drafted) unless drafted.empty?
+  next [entry[0], pbGetEncounterLevel(entry)] if entry
+  found = game.call(encounters, chances)
+  next found if found || drafted.empty?
+  entry = drafted[rand(drafted.length)]
+  [entry[0], pbGetEncounterLevel(entry)]
 end
