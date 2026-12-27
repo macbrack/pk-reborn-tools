@@ -1499,7 +1499,7 @@
       ], nil],
       [:switch, 874, "Episode 17: Rust Thicker Than Water", 1, [
         [0, "Head to Once Upon a Somewhere.", "Once Upon a Somewhere", nil, [[696, 100], [696, 101]], false],
-      ], "Take the desert train from Lower Peridot Ward, then the northwest train car into the 1R253 Scrapyard and on through Train Town."],
+      ], "Take the desert train from Lower Peridot Ward, then the train car in the northwestern desert into the 1R253 Scrapyard and on through Train Town."],
       [:variable, 381, "Episode 17: Rust Thicker Than Water", 21, [
         [0, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 20], [698, 21], [698, 22]], false],
         [1, "Head to Castle at Wit's End.", "Castle at Wit's End", nil, [[698, 23]], true],

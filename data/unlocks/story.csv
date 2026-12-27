@@ -34,7 +34,7 @@ Episode,Kind,Id,Name,Done,Beyond,At,Note
 15,variable,276,E15 Story,,,,
 15,switch,479,City Restore,,,357:2 357:37,Leave the Big Top.
 16,variable,339,E16 Story,48,yes,,
-17,switch,874,Somewhere Outwards,,,,"Take the desert train from Lower Peridot Ward, then the northwest train car into the 1R253 Scrapyard and on through Train Town."
+17,switch,874,Somewhere Outwards,,,,"Take the desert train from Lower Peridot Ward, then the train car in the northwestern desert into the 1R253 Scrapyard and on through Train Town."
 17,variable,381,E17 Story (finally),,,,
 17,switch,657,18th Badge,,,,
 18,variable,391,E18 Story,,,,
