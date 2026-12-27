@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.0 - 2026-12-27
+- The Guide now opens with your main story step: what to do next and where (who to talk to, where to head, or where to search), with the episode and walkthrough section. It shows only the step you're on.
+- **Show the way** works on the story step too: the arrow leads to the people or place, and ends by itself once the story moves on.
+
 ## 1.22.0 - 2026-12-27
 - Guide: "Show the way" on an item, TM, tutor, trade, shop, Department Store floor or mining spot puts an arrow beside you that points along the shortest walk to the nearest place you can still get it, across maps, with the steps left at the top of the screen. It only uses Surf, Rock Climb, Cut and the like once you can, skips balls you've already picked up, leads only to the area around hidden items, and stops when you get the item or pick "Stop showing the way" at the top of the Guide.
 
