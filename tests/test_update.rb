@@ -214,6 +214,22 @@ class UpdateTest < Minitest::Test
     end
   end
 
+  def test_with_settings_too_all_three_entries_answer_in_the_games_numbering
+    RebornSettings.add(:test_switch, "A Switch", "On or off.")
+    RebornTools.latest = '1.1.0'
+    scene = PokemonLoadScene.new
+    commands = ["Continue", "New Game", "Options", "Controls"]
+    scene.pbStartScene(commands, true)
+    assert_equal ["Continue", "Update Draft Connector", "Update Reborn Tools: 1.1.0", "New Game", "Options",
+                  "Reborn Tools Settings", "Controls"], scene.shown
+    { 0 => 0, 3 => 1, 4 => 2, 6 => 3 }.each do |shown, game|
+      scene.picks = [shown]
+      assert_equal game, scene.pbChoose(commands)
+    end
+  ensure
+    RebornSettings.instance_variable_get(:@settings).delete(:test_switch)
+  end
+
   def test_declining_the_update_stays_on_the_title_screen
     RebornTools.latest = '1.1.0'
     scene = PokemonLoadScene.new
