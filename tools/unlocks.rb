@@ -474,9 +474,9 @@ module Unlocks
     end
 
     # One line per move tutor in the game: each map event that teaches is a tutor, with every move it teaches. The
-    # walkthrough names it, prices its moves and says when the story gets there; it opens no earlier than its map. The
-    # sheets only check (each move they list must be taught somewhere) and price what the walkthrough doesn't: their
-    # tutor sections run early (Apophyll Academy's before Shade, though Apophyll opens after the Omen Badge), and a
+    # walkthrough names it, prices its moves and says when the story gets there; it shows under the latest badge its map,
+    # the walkthrough or a sheet gives. The sheets also check (each move they list must be taught somewhere) and price
+    # what the walkthrough doesn't. Their tutor sections can run early (Apophyll Academy's before Shade, though Apophyll opens after the Omen Badge), and a
     # move taught by two tutors (the Pledges at Lapis Ward and Agate Circus) is two lines.
     def tutors
       events = []
@@ -499,11 +499,12 @@ module Unlocks
         end
         stall = best_stall(stalls, id, moves)
         stalls.reject! { |s, _| s.equal?(stall) }
-        where = tutor_place(id, moves.filter_map { |m| sheet[[m, id]]&.last }.uniq)
+        where = tutor_place(id, moves.filter_map { |m| sheet[[m, id]]&.at(1) }.uniq)
         label = stall ? stall.label : "#{where} Move Tutor"
         labels[label] += 1
         label = "#{label} #{labels[label]}" if labels[label] > 1   # two the walkthrough doesn't name on one map
-        badges, after = stall && ([stall.badges, stall.after.to_s] <=> [sec[0], sec[1].to_s]) == 1 ? [stall.badges, stall.after] : sec
+        times = [sec, stall && [stall.badges, stall.after], *moves.map { |m| sheet[[m, id]]&.at(2) }].compact
+        badges, after = times.max_by { |b, a| [b, a.to_s] }   # the latest any source says
         prices = stall ? stall.goods.to_h { |name, price| [@game.moves_named(name).find { |m| moves.include?(m) }, price] } : {}
         @notes << "tutor added from the game: #{moves.join(', ')} on #{where}" unless stall
         moves.each do |move|
@@ -514,8 +515,8 @@ module Unlocks
       stalls.each { |stall, _| @notes << "walkthrough tutor no map event matches: #{stall.label}" }
     end
 
-    # The sheets' tutor rows: each move must be taught by some map event. [cost, place] by [move, map id] of the event
-    # on the map the row names, or the only one teaching it.
+    # The sheets' tutor rows: each move must be taught by some map event. [cost, place, section] by [move, map id] of
+    # the event on the map the row names, or the only one teaching it (the latest section if two rows name it).
     def sheet_tutors(taught)
       found = {}
       [['e19_tutors.csv', 'Move', 'Location', 'Cost', 'Before Gym'],
@@ -523,7 +524,8 @@ module Unlocks
         Unlocks.rows(file).each do |row|
           named = @game.moves_named(row[col])
           move = named.find { |m| taught.key?(m) } || named.first
-          if move.nil? || Unlocks.section(row[sec]).nil?
+          section = Unlocks.section(row[sec])
+          if move.nil? || section.nil?
             @problems << "#{file}: #{row[col]}: the game has no such #{move ? 'section' : 'move'}"
             next
           end
@@ -535,8 +537,9 @@ module Unlocks
           at = place(Unlocks.blank(row[loc]))
           id = ids.find { |i| at && Unlocks.norm(at).start_with?(Unlocks.norm(map_label(i))) } || (ids.first if ids.size == 1)
           next unless id
-          price, place = found[[move, id]]
-          found[[move, id]] = [price || (cost && Unlocks.blank(row[cost])), place || at]
+          price, place, was = found[[move, id]]
+          latest = was && ([was[0], was[1].to_s] <=> [section[0], section[1].to_s]) == 1 ? was : section
+          found[[move, id]] = [price || (cost && Unlocks.blank(row[cost])), place || at, latest]
         end
       end
       found
