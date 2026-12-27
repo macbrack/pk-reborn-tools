@@ -89,9 +89,23 @@ class MagneticLureTest < Minitest::Test
     assert_equal [:PICHU, 4], encounter
   end
 
-  def test_drafted_species_already_caught_still_comes_before_undrafted_uncaught_ones
+  def test_undrafted_species_not_caught_come_before_drafted_ones_already_caught
     $Trainer.caught = [:PICHU]
+    assert_equal [:RATTATA, :ZUBAT], picks(80)
+    $Trainer.caught = [:PICHU, :ZUBAT]
+    assert_equal [:RATTATA], picks
+  end
+
+  def test_drafted_species_already_caught_come_once_everything_there_is_caught
+    $Trainer.caught = [:PICHU, :RATTATA, :ZUBAT]
     assert_equal [:PICHU], picks
+    assert_equal [:PICHU, 4], encounter
+  end
+
+  def test_with_everything_caught_and_nothing_drafted_there_the_normal_odds_apply
+    FakeRoster.drafted = [74]
+    $Trainer.caught = [:PICHU, :RATTATA, :ZUBAT]
+    assert_nil encounter
   end
 
   def test_uncaught_drafted_species_win_over_caught_drafted_ones
