@@ -160,4 +160,11 @@ class MagneticLureTest < Minitest::Test
     Object.const_set(:DraftRoster, Module.new)
     assert_equal [:PICHU, :RATTATA, :ZUBAT], picks(120)
   end
+
+  def test_turned_off_in_the_settings_the_lure_is_the_games
+    $Trainer.caught = [:PICHU]
+    with_setting(:magnetic_lure, false) { assert_equal [:RATTATA, :ZUBAT], picks(80) }
+    $Trainer.caught = []
+    with_setting(:magnetic_lure, false) { assert_equal [:PICHU, :RATTATA, :ZUBAT], picks(120) }
+  end
 end

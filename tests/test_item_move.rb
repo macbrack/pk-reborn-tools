@@ -164,4 +164,11 @@ class ItemMoveTest < Minitest::Test
     assert_equal [["Use", "Give", "Take", "Move", "Cancel"]], scene.shown
     assert_equal :BERRY, @b.item
   end
+
+  def test_turned_off_in_the_settings_the_menu_is_the_games
+    with_setting(:item_move, false) do
+      scene, = open_menu(@party, 0, [], 0)
+      assert_equal [["Use", "Give", "Take", "Cancel"]], scene.shown
+    end
+  end
 end

@@ -3,6 +3,7 @@
 #  - RebornHook: the one way the pack wraps a method of the game, safe over an F12 soft reset.
 #  - RebornDraft: the draft connector's roster, for mods that favour or mark drafted Pokémon.
 #  - RebornPokegear: the buttons the pack's mods add to the Pokégear, and the two columns every button sits in.
+#  - RebornSettings: each mod's on/off switch and values, set on the title screen and kept for every save.
 #  - RebornTools: the optional updater. It looks for a newer release once as the game starts, says so once on the
 #    overworld, and offers "Update Reborn Tools" on the title screen. Declining changes nothing. It installs only a
 #    release signed by this repository's release workflow, and only ever writes the pack's own files.
@@ -209,6 +210,171 @@ end
 RebornHook.around('PokegearButton', :dispose, :pokegear) do |game|
   @reborn_narrow&.dispose
   game.call
+end
+
+# Each mod's settings: an on/off switch, or a list of values where "off" is one of them. A mod registers its own with
+# RebornSettings.add and asks RebornSettings.on? or .value where it acts; a setting nobody changed keeps the mod as it
+# has always been. They are set on the title screen's "Reborn Tools Settings" (a screen like the game's Options) and
+# kept in one file next to Game.exe, so every save plays with the same ones and the title screen, where no save is
+# loaded yet, can show them. The file holds only what the player chose: a mod deleted and put back keeps its choice.
+module RebornSettings
+  FILE = 'reborn_tools_settings.txt'
+  TITLE = 'Reborn Tools Settings'
+  Setting = Struct.new(:tag, :name, :values, :labels, :default, :description)
+
+  @settings ||= {}   # tag => Setting, in load order; a mod loaded again replaces its own
+  @chosen = nil      # tag name => the value the player chose, read from FILE when first asked
+
+  class << self
+    # `values` are what the mod reads back, `false` being off; `labels` are what the screen shows for them.
+    def add(tag, name, description, values: [false, true], labels: nil, default: true)
+      labels ||= values.map { |v| label(v) }
+      @settings[tag] = Setting.new(tag, name, values, labels, default, description)
+    end
+
+    def list
+      @settings.values
+    end
+
+    def any?
+      !@settings.empty?
+    end
+
+    def value(tag)
+      setting = @settings[tag]
+      return nil if setting.nil?
+      v = chosen[tag.to_s]
+      setting.values.include?(v) ? v : setting.default
+    end
+
+    def on?(tag)
+      value(tag) != false
+    end
+
+    # Whether the player has chosen this one, as opposed to it being at its default.
+    def chosen?(tag)
+      setting = @settings[tag]
+      !setting.nil? && setting.values.include?(chosen[tag.to_s])
+    end
+
+    # Keeps a choice for this session; `save` writes the file. Setting what is already in force records nothing.
+    def set(tag, v)
+      setting = @settings[tag]
+      return if setting.nil? || !setting.values.include?(v) || v == value(tag)
+      chosen[tag.to_s] = v
+    end
+
+    # Writes every choice. Never raises: in a read-only folder the choices still last until the game closes.
+    def save
+      lines = ["# Reborn Tools settings. Change them on the title screen: #{TITLE}."]
+      chosen.each { |name, v| lines << "#{name} = #{v == true ? 'on' : v == false ? 'off' : v}" }
+      File.write(FILE, lines.join("\n") + "\n")
+      true
+    rescue StandardError => e
+      echoln("Reborn Tools settings not saved: #{e.class}: #{e.message}") if respond_to?(:echoln, true)
+      false
+    end
+
+    # Forgets what was read, so the file is read again when next asked.
+    def reload
+      @chosen = nil
+    end
+
+    # The title screen's entry: a screen laid out like the game's Options, one line per setting.
+    def open
+      return unless defined?(RebornSettingsScene)
+      pbFadeOutIn(99999) { PokemonOption.new(RebornSettingsScene.new).pbStartScreen }
+      save
+    end
+
+    private
+
+    def label(v)
+      v == true ? _INTL("On") : v == false ? _INTL("Off") : v.to_s
+    end
+
+    def chosen
+      @chosen ||= read
+    end
+
+    # "name = on|off|number" lines; anything else, and a value its mod doesn't offer, counts as not chosen.
+    def read
+      return {} unless File.exist?(FILE)
+      File.readlines(FILE).each_with_object({}) do |line, found|
+        m = line.match(/\A\s*([a-z0-9_]+)\s*=\s*(\S+)\s*\z/)
+        next unless m
+        found[m[1]] = case m[2]
+                      when 'on' then true
+                      when 'off' then false
+                      when /\A\d+\z/ then m[2].to_i
+                      else m[2]
+                      end
+      end
+    rescue StandardError
+      {}
+    end
+  end
+
+  # One line of the settings screen. The game's Window_PokemonOption draws an option that is neither an EnumOption nor
+  # a NumberOption as its current label alone, which Left and Right step through: the room a row has never runs out.
+  class Option
+    def initialize(setting)
+      @setting = setting
+    end
+
+    def name
+      _INTL(@setting.name)
+    end
+
+    def values
+      @setting.labels
+    end
+
+    def get
+      @setting.values.index(RebornSettings.value(@setting.tag)) || 0
+    end
+
+    def set(index)
+      RebornSettings.set(@setting.tag, @setting.values[index])
+    end
+
+    def description
+      _INTL(@setting.description)
+    end
+
+    def next(index)
+      read_out([index + 1, values.length - 1].min)
+    end
+
+    def prev(index)
+      read_out([index - 1, 0].max)
+    end
+
+    def current(index)
+      read_out(index)
+    end
+
+    private
+
+    def read_out(index)
+      tts(values[index]) if respond_to?(:tts, true)   # the game's screen reader
+      index
+    end
+  end
+end
+
+# The game's Options screen (Scripts/Options.rb) with the pack's settings in place of the game's. Its own Confirm and
+# Cancel also save the game's settings, unchanged, as they do from the game's Options.
+if defined?(PokemonOptionScene) && defined?(PokemonOption)
+  class RebornSettingsScene < PokemonOptionScene
+    def initialize
+      @title = RebornSettings::TITLE
+    end
+
+    def initOptions
+      RebornSettings.list.map { |setting| RebornSettings::Option.new(setting) }
+    end
+  end
 end
 
 module RebornTools
@@ -521,31 +687,47 @@ RebornHook.around('Scene_Map', :update, :update) do |game|
   RebornTools.tick
 end
 
-# The title screen (Scripts/Load.rb). The entry goes just above "New Game" in a copy of the game's command list, and
-# pbChoose answers in the game's own numbering, so the game's list is never changed. The draft connector's entry is
-# added the same way and the two stack.
-RebornHook.around('PokemonLoadScene', :pbStartScene, :update) do |game, commands, *rest|
-  @reborn_tools_menu = nil
-  version = RebornTools.available
-  if version
-    at = commands.index(_INTL("New Game")) || commands.length
-    shown = commands.dup.insert(at, RebornTools.menu_entry = _INTL("Update Reborn Tools: {1}", version))
-    @reborn_tools_menu = [commands, shown, at]
-    commands = shown
+# The title screen (Scripts/Load.rb). The pack's entries go into a copy of the game's command list: "Update Reborn
+# Tools" just above "New Game" when there is one, and "Reborn Tools Settings" just below "Options". pbChoose answers in
+# the game's own numbering, so the game's list is never changed. The draft connector adds its entry the same way and
+# the two stack.
+module RebornTitle
+  # [the list shown, what each shown line is: the game's index, or the pack's action].
+  def self.menu(commands)
+    extra = []
+    if (version = RebornTools.available)
+      label = RebornTools.menu_entry = _INTL("Update Reborn Tools: {1}", version)
+      extra << [commands.index(_INTL("New Game")) || commands.length, label, -> { RebornTools.run(offer_connector: true) }]
+    end
+    if RebornSettings.any?
+      options = commands.index(_INTL("Options"))
+      extra << [options ? options + 1 : commands.length, _INTL(RebornSettings::TITLE), -> { RebornSettings.open }]
+    end
+    return nil if extra.empty?
+    shown = []
+    meaning = []
+    (0..commands.length).each do |i|
+      extra.each { |at, label, action| (shown << label; meaning << action) if at == i }
+      (shown << commands[i]; meaning << i) if i < commands.length
+    end
+    [shown, meaning]
   end
-  game.call(commands, *rest)
+end
+
+RebornHook.around('PokemonLoadScene', :pbStartScene, :update) do |game, commands, *rest|
+  menu = RebornTitle.menu(commands)
+  @reborn_tools_menu = menu && [commands, *menu]
+  game.call(menu ? menu[0] : commands, *rest)
 end
 
 RebornHook.around('PokemonLoadScene', :pbChoose, :update) do |game, commands, *rest|
   menu = @reborn_tools_menu
   next game.call(commands, *rest) unless menu && commands.equal?(menu[0])
-  choice = nil
   loop do
-    index = game.call(menu[1], *rest)
-    break choice = (index > menu[2] ? index - 1 : index) unless index == menu[2]
-    RebornTools.run(offer_connector: true)
+    meaning = menu[2][game.call(menu[1], *rest)]
+    break meaning if meaning.is_a?(Integer)
+    meaning.call
   end
-  choice
 end
 
 # The entry's panel, its title in the red of the game's own "Major update".

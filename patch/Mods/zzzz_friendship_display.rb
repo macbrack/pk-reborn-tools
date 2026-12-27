@@ -28,8 +28,10 @@ module FriendshipDisplay
   end
 end
 
+RebornSettings.add(:friendship, "Friendship Display", "A Friendship line on the summary's Trainer Memo page.")
+
 RebornHook.around('PokemonSummaryScene', :drawPageTwo, :friendship) do |game, pokemon, *rest|
-  next game.call(pokemon, *rest) if pokemon.isEgg?
+  next game.call(pokemon, *rest) if pokemon.isEgg? || !RebornSettings.on?(:friendship)
   # The memo is the page's only formatted text: watch how it is laid out, so the new line goes below it.
   layout = nil
   original = Object.instance_method(:drawFormattedTextEx)

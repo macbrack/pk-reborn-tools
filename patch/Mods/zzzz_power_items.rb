@@ -4,6 +4,10 @@
 # six. The Pokémon's own limits still apply (252 per stat, 510 in total), so the top choice, 256, simply fills a stat
 # in one battle. The Canon Power items, Macho Brace and Pokérus are left as the game has them.
 #
+# The amount is one of the pack's settings (RebornSettings), so it is the same for every save and the title screen's
+# Reborn Tools Settings can change it or turn the mod off. Saves from before kept it in the save
+# ($PokemonGlobal.power_item_ev): the first time such a save plays, its amount becomes the setting.
+#
 # The game adds its 32 inside Battle#pbGainEvs. Rather than copy that method, the hook hands it a single yield on the
 # item's stat, with the item hidden, so the game applies its own Pokérus bonus, caps and Nuzlocke-style switches.
 
@@ -12,12 +16,28 @@ module PowerItems
   CHOICES = [4, 8, 16, 32, 64, 96, 128, 192, 256].freeze
   STAT = { POWERWEIGHT: 0, POWERBRACER: 1, POWERBELT: 2, POWERLENS: 3, POWERBAND: 4, POWERANKLET: 5 }.freeze
 
+  def self.on?
+    RebornSettings.on?(:power_items)
+  end
+
+  # EVs per battle while on.
   def self.amount
-    $PokemonGlobal && $PokemonGlobal.power_item_ev || DEFAULT
+    adopt_from_save
+    on? ? RebornSettings.value(:power_items) : DEFAULT
   end
 
   def self.amount=(value)
-    $PokemonGlobal.power_item_ev = value
+    adopt_from_save
+    RebornSettings.set(:power_items, value)
+    RebornSettings.save
+  end
+
+  # An amount a save chose before it became a setting, taken over once while the setting is still at its default.
+  def self.adopt_from_save
+    old = $PokemonGlobal && $PokemonGlobal.power_item_ev
+    return if old.nil? || old == DEFAULT || RebornSettings.chosen?(:power_items)
+    RebornSettings.set(:power_items, old)
+    RebornSettings.save
   end
 
   def self.power_item?(item)
@@ -42,13 +62,18 @@ module PowerItems
   end
 end
 
-PokemonGlobalMetadata.class_eval { attr_accessor :power_item_ev }
+PokemonGlobalMetadata.class_eval { attr_accessor :power_item_ev }   # read only: where saves kept the amount before it was a setting
+
+RebornSettings.add(:power_items, "Power Items", "EVs per battle from the six Power items. Off: the game's 32.",
+                   values: [false, *PowerItems::CHOICES], default: PowerItems::DEFAULT,
+                   labels: [_INTL("Off"), *PowerItems::CHOICES.map { |v| PowerItems.choice_label(v) }])
 
 # Adds "EV Boost" above Cancel in a Power item's Bag menu. Picking it opens the choice and then answers Cancel's
 # index, which the Bag ignores.
 RebornHook.around('PokemonBag_Scene', :pbShowCommands, :power_items) do |game, helptext, commands, *rest|
   item = @sprites && @sprites["itemwindow"] && @sprites["itemwindow"].item
-  next game.call(helptext, commands, *rest) unless PowerItems.power_item?(item) && commands.last == _INTL("Cancel")
+  next game.call(helptext, commands, *rest) unless PowerItems.power_item?(item) && commands.last == _INTL("Cancel") &&
+                                                   PowerItems.on?
 
   shown = commands[0...-1] + [PowerItems.menu_label, commands.last]
   choice = game.call(helptext, shown, *rest)

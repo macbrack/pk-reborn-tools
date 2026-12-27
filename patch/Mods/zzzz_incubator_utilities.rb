@@ -190,13 +190,16 @@ end
 
 PokemonGlobalMetadata.class_eval { attr_accessor :incubator_shiny_filter }
 
+RebornSettings.add(:incubator, "Incubator Tools", "Breed and hatch eggs in batches at the Day Care Incubator.")
+
 # Adds "Incubator Tools" to the Incubator's choice menu. The game shows event choices through
 # Kernel.pbMessage (Interpreter#command_101 in Scripts/Messages.rb), so the menu is changed
 # there. The event's branches are Wait (0), Hatch (1), Cancel (2); the new entry is shown
 # third and answers with Cancel's index after the tools close, so the event just ends.
 RebornHook.around('Kernel', :pbMessage, :incubator, singleton: true) do |game, message, *rest, **options, &block|
   commands = rest[0]
-  next game.call(message, *rest, **options, &block) unless commands && IncubatorUtilities.incubator_menu?(commands)
+  next game.call(message, *rest, **options, &block) unless commands && IncubatorUtilities.incubator_menu?(commands) &&
+                                                          RebornSettings.on?(:incubator)
 
   shown = [commands[0], commands[1], IncubatorUtilities::TOOLS_LABEL, commands[2]]
   choice = game.call(message, shown, shown.length, *rest.drop(2), **options, &block)

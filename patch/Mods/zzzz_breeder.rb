@@ -16,7 +16,8 @@
 # The man is added to the map as it loads, instead of shipping an edited Data/Map038.rxdata, so map updates and
 # other mods keep working. Deleting this file takes him away, and a save still loads: a Ditto it gave keeps its
 # mark but can battle again, and if the save was made in the Grand Hall he stays until the player leaves, and
-# talking to him does nothing.
+# talking to him does nothing. Turning him off in Reborn Tools Settings takes him away the same way, except that a
+# Ditto he gave still never battles: the setting removes the trade, not the rule.
 
 module Breeder
   MAP = 38
@@ -48,8 +49,13 @@ module Breeder
       pokemon
     end
 
+    def on?
+      RebornSettings.on?(:breeder)
+    end
+
     # The event a map event's Script command runs.
     def talk
+      return unless on?
       say("I breed Pokémon. Have done all my life.")
       say("Bring me an Egg, any Egg, and I'll give you one of my Ditto for it. Shiny, level 100, perfect in every way.")
       say("Mind you, it's a lover, not a fighter. It won't battle, ever. But leave it at the Day Care and it'll breed with just about anything.")
@@ -98,7 +104,7 @@ module Breeder
     # Puts the man on `map` (a Game_Map that has just loaded its events) unless he is there already or something
     # else now stands where he would.
     def place(map)
-      return unless map.map_id == MAP && map.events
+      return unless map.map_id == MAP && map.events && on?
       events = map.events.values
       return if events.any? { |e| e.instance_variable_get(:@event).name == NAME }
       return if events.any? { |e| e.x == X && e.y == Y }
@@ -126,6 +132,8 @@ module Breeder
     end
   end
 end
+
+RebornSettings.add(:breeder, "The Breeder", "The Grand Hall's old man who trades a perfect Ditto for an Egg.")
 
 RebornHook.around('Game_Map', :setup, :breeder) do |game, *args|
   result = game.call(*args)

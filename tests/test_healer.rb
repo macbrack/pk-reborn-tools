@@ -100,4 +100,10 @@ class PokegearHealerTest < Minitest::Test
     assert_equal refusal, $messages
     assert_equal 1, $healed_all
   end
+
+  def test_turned_off_in_the_settings_there_is_no_button
+    $PokemonBag.remote = true
+    with_setting(:healer, false) { @scene.setup }
+    assert_equal ["Region Map"], buttons
+  end
 end

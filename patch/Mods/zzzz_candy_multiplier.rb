@@ -7,13 +7,24 @@
 # Hooks Kernel.pbReceiveItem, the call those events make, instead of shipping an edited
 # Data/Map038.rxdata, so it does not clash with other mods or map updates. To cover
 # another giveaway, add its map id and items to GIVEAWAYS.
+#
+# The multiplier, or off, is a setting on the title screen (Reborn Tools Settings); without the
+# pack's core file it stays at 20x.
 
 module CandyMultiplier
-  MULTIPLIER = 20
+  MULTIPLIER = 20 # the default
+  CHOICES = [2, 5, 10, 20, 50, 100].freeze
   EXP_CANDIES = %i[EXPCANDYXS EXPCANDYS EXPCANDYM EXPCANDYL EXPCANDYXL].freeze
   GIVEAWAYS = { 38 => EXP_CANDIES }.freeze # map id => items multiplied there
 
+  # The chosen multiplier, false when off.
+  def self.multiplier
+    chosen = defined?(RebornSettings) ? RebornSettings.value(:candy) : nil
+    chosen.nil? ? MULTIPLIER : chosen
+  end
+
   def self.applies?(item)
+    return false unless multiplier
     return false if $game_switches && $game_switches[:Randomized_Challenge] # item is remapped there
     return false if !$game_map
     items = GIVEAWAYS[$game_map.map_id]
@@ -24,7 +35,7 @@ module CandyMultiplier
   # without a word), but never less than the game itself would give.
   def self.amount(item, quantity)
     room = BAGMAXPERSLOT - $PokemonBag.pbQuantity(item)
-    [[quantity * MULTIPLIER, room].min, quantity].max
+    [[quantity * multiplier, room].min, quantity].max
   end
 
   # Wraps Kernel.pbReceiveItem by alias, never by prepend. An F12 soft reset runs every script
@@ -44,7 +55,7 @@ module CandyMultiplier
       boost = quantity >= 1 && CandyMultiplier.applies?(item)
       amount = boost ? CandyMultiplier.amount(item, quantity) : quantity
       result = game.bind_call(self, item, amount, plural)
-      if boost && amount < quantity * MULTIPLIER
+      if boost && amount < quantity * CandyMultiplier.multiplier
         Kernel.pbMessage(_INTL("Your Bag can't hold more than {1} {2}.", BAGMAXPERSLOT, plural || getItemName(item)))
       end
       result
@@ -53,4 +64,9 @@ module CandyMultiplier
   end
 end
 
+if defined?(RebornSettings)
+  RebornSettings.add(:candy, "Candy Multiplier", "Exp. Candies from the Grand Hall's trainers and Sunkern.",
+                     values: [false, *CandyMultiplier::CHOICES], default: CandyMultiplier::MULTIPLIER,
+                     labels: [_INTL("Off"), *CandyMultiplier::CHOICES.map { |n| "#{n}x" }])
+end
 CandyMultiplier.install

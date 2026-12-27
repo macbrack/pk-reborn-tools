@@ -24,6 +24,14 @@ the files: the names are the same, so nothing loads twice. Then close the game f
 To drop a feature, delete its file from `patch/Mods/`; updates leave it deleted. Keep `zzzz_0_reborn_tools.rb`,
 which the others need.
 
+## Settings
+**Reborn Tools Settings** on the title screen, just below Options, opens a screen like the game's Options with one
+line per mod: Left and Right turn it on or off, and for the Candy Multiplier (2x to 100x) and the Power items (4 to
+256 EVs) pick the amount. Everything starts as described above, and the choices count for every save. They are kept
+in `reborn_tools_settings.txt` next to `Game.exe`, which updates never touch. The EV amount used to be kept in each
+save; the first time an older save plays, its amount becomes the setting. Turning the Gun off takes it out of the
+Bag; turning the Breeder off takes him away, but a Ditto he gave still never battles.
+
 ## Updates
 When a newer version is out the game says so once per start, and the title screen shows **Update Reborn Tools**.
 Choosing it downloads the release from this repository over HTTPS, checks that this repository's release signed it

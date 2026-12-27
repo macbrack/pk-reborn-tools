@@ -101,7 +101,10 @@ module ItemMove
 end
 
 # Remembers which Pokémon the Item menu is for. The scene below only sees the list of commands.
+RebornSettings.add(:item_move, "Item Move", "Move in the party's Item menu: pass a held item to another Pokémon.")
+
 RebornHook.around('PokemonScreen', :itemMenu, :item_move) do |game, id, pkmn|
+  next game.call(id, pkmn) unless RebornSettings.on?(:item_move)
   ItemMove.screen = { scene: @scene, party: @party, id: id }
   begin
     game.call(id, pkmn)

@@ -68,6 +68,7 @@ class ResetTest < Minitest::Test
     PokemonLoadScene.prepend(Prepended)
     load_core
     RebornTools.latest = nil
-    assert_equal ["New Game"], PokemonLoadScene.new.pbStartScene(["New Game"])
+    settings = RebornSettings.any? ? [RebornSettings::TITLE] : []   # registered by the other test's mods, if it ran first
+    assert_equal ["New Game", *settings], PokemonLoadScene.new.pbStartScene(["New Game"])
   end
 end

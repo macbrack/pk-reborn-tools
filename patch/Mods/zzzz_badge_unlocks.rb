@@ -350,5 +350,6 @@ class Scene_BadgeUnlocks
   end
 end
 
+RebornSettings.add(:unlocks, "Badge Unlocks", "An Unlocks button in the Pokégear: what each badge opens up.")
 RebornPokegear.add(:unlocks, BadgeUnlocks::LABEL,
-                   shown: -> { true }, open: ->(index) { $scene = Scene_BadgeUnlocks.new(index) })
+                   shown: -> { RebornSettings.on?(:unlocks) }, open: ->(index) { $scene = Scene_BadgeUnlocks.new(index) })

@@ -110,4 +110,9 @@ class FriendshipDisplayTest < Minitest::Test
     scene_page(Mon.new(70, SHORT))
     assert_equal 1, friendship_lines.length
   end
+
+  def test_turned_off_in_the_settings_it_draws_nothing
+    with_setting(:friendship, false) { assert_equal :base_result, scene_page(Mon.new(170, SHORT)) }
+    assert_empty friendship_lines
+  end
 end
