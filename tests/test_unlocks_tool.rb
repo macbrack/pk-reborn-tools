@@ -324,6 +324,8 @@ class UnlocksToolTest < Minitest::Test
       assert_equal ['Episode 1: Reborn', ['Grand Hall', 'A Puzzle']], walk.episodes[1]
       assert_equal [nil, []], walk.episodes[19]
     end
+  end
+
   # An item is listed at every place it can be got, once a place, each under its own badge.
   class ItemGame < FakeGame
     GIVERS = { 40 => ['Grand Stairway B2F', 3], 41 => ['Calcenon City', 74], 42 => ['Victory Road Pokemon Center', 3],
