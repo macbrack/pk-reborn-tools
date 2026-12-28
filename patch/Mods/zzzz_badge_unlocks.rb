@@ -111,7 +111,7 @@ module BadgeUnlocks
     end
 
     def forget
-      @data = nil
+      @data = @floors = nil
     end
 
     def earned
@@ -263,20 +263,12 @@ module BadgeUnlocks
         Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra), way: way(entry, entry.key))
       when :floor
         name = _INTL("Department Store {1}", entry.key)
-        sticker = way(entry, name)
-        sticker[:instead] = -> { floor_key } if sticker   # a floor the elevator won't go to yet
-        Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }), way: sticker)
+        Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }),
+                way: way(entry, name))
       when :mining
         Row.new(text: entry.key, detail: [_INTL("Mining spots: {1}", entry.extra), after_line(entry)].compact,
                 way: way(entry, _INTL("Mining spot"), needle: "pbMiningGame"))
       end
-    end
-
-    # What opens the store's upper floors: the Membership Card, which the elevator asks for first, then the stickers.
-    def floor_key
-      return quest_way(STICKERS, unstarted: true) if owned?(:MEMBERSHIPCARD)
-      card = data[:entries].find { |entry| entry.kind == :item && entry.key == :MEMBERSHIPCARD }
-      card && way(card, getItemName(:MEMBERSHIPCARD), needle: ":MEMBERSHIPCARD", item: :MEMBERSHIPCARD)
     end
 
     def lines(entry)
@@ -285,9 +277,35 @@ module BadgeUnlocks
 
     # What the arrow needs to lead to an entry's map events, or nil when it has none or the arrow isn't installed.
     # `needle` is what a page that hands it over holds, so a used-up one is passed by.
+    # Anything found only on a Department Store floor (the floor itself, or what its counters sell) is led to the
+    # key that opens that floor when the elevator won't go there yet.
     def way(entry, name, needle: nil, item: nil)
       return nil unless defined?(GuideArrow) && entry.spots && !entry.spots.empty?
-      { name: name, spots: entry.spots, needle: needle, item: item }
+      found = { name: name, spots: entry.spots, needle: needle, item: item }
+      level = floor_of(entry.spots)
+      found[:instead] = -> { floor_key(level) } if level
+      found
+    end
+
+    # The lowest Department Store floor whose counters hold every one of these spots, counted from 2F as 0: the
+    # elevator's menu offers a floor once the sticker count reaches it (checked on the game's maps).
+    def floor_of(spots)
+      @floors ||= data[:entries].select { |entry| entry.kind == :floor && entry.spots }
+      @floors.index { |floor| (spots - floor.spots).empty? }
+    end
+
+    # What opens that floor while it's shut: the Membership Card, which the elevator asks for first, then the
+    # stickers; nil once it's open, so a floor that's open but out of reach still says there's no way.
+    def floor_key(level)
+      unless owned?(:MEMBERSHIPCARD)
+        card = data[:entries].find { |entry| entry.kind == :item && entry.key == :MEMBERSHIPCARD }
+        return card && card.spots && { name: getItemName(:MEMBERSHIPCARD), spots: card.spots, needle: ":MEMBERSHIPCARD",
+                         item: :MEMBERSHIPCARD }
+      end
+      _, trackers = data[:quests].find { |quest, _, _| quest == STICKERS }
+      tally = trackers && trackers.find { |tracker| tracker[6] }
+      return nil if tally.nil? || flag(tally) >= level
+      quest_way(STICKERS, unstarted: true)
     end
 
     # "Greg: Bibarel for Munna", where and what's swapped below; several given (the game picks one) open as a list.

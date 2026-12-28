@@ -431,29 +431,41 @@ class BadgeUnlocksTest < Minitest::Test
     $game_switches = $game_variables = nil
   end
 
-  # The shipped side quests: none shows on a fresh save; one started shows its step until it's done.
-  # A Department Store floor the elevator won't go to yet leads to the Membership Card, then to the stickers, even
-  # before the first one.
-  def test_a_floor_leads_to_the_sticker_quest_when_locked
+  # Anything only on a Department Store floor the elevator won't go to yet leads to the Membership Card, then to the
+  # stickers (even before the first one), as the elevator's menu grows: 2F at 0, one floor more for each sticker.
+  # Once the floor is open, nothing: out of reach is then just no way there.
+  def test_what_a_shut_floor_holds_leads_to_its_card_or_sticker
     real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
     story_line(variables: {}, data: real)
-    floor = BadgeUnlocks.data[:entries].find { |e| e.kind == :floor && e.spots && !e.spots.empty? }
-    way = BadgeUnlocks.send(:row_for, floor).way
     $cache.items[:MEMBERSHIPCARD] = ItemData.new("Membership Card", {}, "", 0)
+    floors = BadgeUnlocks.data[:entries].select { |e| e.kind == :floor }
+    assert_equal %w[2F 3F 4F 5F 6F 7F 8F 9F 10F 11F Penthouse], floors.map(&:key)
+    second, sixth = floors[0], floors[4]
+    way = BadgeUnlocks.send(:way, sixth, "6F")
     $PokemonBag = Bag.new([])
     card = way[:instead].call   # the elevator asks for the Membership Card before any sticker
     assert_equal ["Membership Card", :MEMBERSHIPCARD, ":MEMBERSHIPCARD"], [card[:name], card[:item], card[:needle]]
     $PokemonBag = Bag.new([:MEMBERSHIPCARD])
+    assert_nil BadgeUnlocks.send(:way, second, "2F")[:instead].call   # 2F needs only the card
     sticker = way[:instead].call
     assert_equal BadgeUnlocks::STICKERS, sticker[:name]
     refute_empty sticker[:spots]
     assert_nil BadgeUnlocks.quest_way(BadgeUnlocks::STICKERS)   # not started: the Guide's own Quests keep it hidden
-    $game_variables[175] = 11
-    assert_nil way[:instead].call   # every sticker given: nothing left to unlock
+    $game_variables[175] = 3
+    refute_nil way[:instead].call
+    $game_variables[175] = 4
+    assert_nil way[:instead].call   # 6F open
+    $game_variables[175] = 0
+    stock = BadgeUnlocks.data[:entries].find do |e|
+      %i[item tm].include?(e.kind) && e.spots && floors[1..].any? { |f| (e.spots - f.spots).empty? }
+    end
+    refute_nil BadgeUnlocks.send(:way, stock, stock.key.to_s)[:instead].call   # what only a shut floor sells is shut with it
+    refute BadgeUnlocks.send(:way, BadgeUnlocks.data[:entries].find { |e| e.key == :MEMBERSHIPCARD }, "Card").key?(:instead)
   ensure
     $game_switches = $game_variables = nil
   end
 
+  # The shipped side quests: none shows on a fresh save; one started shows its step until it's done.
   def test_the_shipped_side_quests_follow_real_save_values
     real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
     lines = lambda do |variables|
