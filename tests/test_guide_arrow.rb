@@ -319,6 +319,16 @@ class GuideArrowTest < Minitest::Test
     assert_equal :none, find([[1, 2]])[0]   # past it, the scene still bars the way
   end
 
+  # A scene that moves the player on (a transfer, a cutscene walk) still counts as reached once its tile is (Lapis Gym,
+  # Calcenon Checkpoint); used up, it is just a transfer.
+  def test_a_scene_that_moves_the_player_on_is_still_the_goal
+    scene = event(1, 2, 0, page([cmd(201, 0, 0, 2, 0, 0, 2, 0)], trigger: 1))
+    map(1, ['...'], scene)
+    map(2, ['.'])
+    stand(1, 0, 0)
+    assert_equal 2, steps(find([[1, 1]], needle: nil))
+  end
+
   # A guard on the way that turns the player back unless a condition it can't read holds: never walked through.
   def test_a_tile_that_may_turn_the_player_back_is_closed
     back = RPG::MoveRoute.new([RPG::MoveCommand.new(13, [])])

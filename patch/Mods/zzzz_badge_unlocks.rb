@@ -5,7 +5,7 @@
 # included).
 #
 # Spoilers: only the badges the player has and the next one are shown or searched; the post-game once they have all
-# eighteen. The main story's line at the top shows only the step the save is on now: what to do and where. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
+# eighteen. The main story's line, at the top of the badge being worked towards, shows only the step the save is on now: what to do and where; side quests have their own Quests list. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
 # time the screen opens); what the player owns, the tutor moves they've unlocked, field moves and level caps come from
 # their game. The file, setting and code keep the name Unlocks it first had, so a player's setting carries over.
 module BadgeUnlocks
