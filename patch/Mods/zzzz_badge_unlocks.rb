@@ -5,8 +5,9 @@
 # included).
 #
 # Spoilers: only the badges the player has and the next one are shown or searched; the post-game once they have all
-# eighteen. The main story's line at the top shows only the step the save is on now: what to do and where. The lists are built ahead of time by tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first
-# time the screen opens); what the player owns, the tutor moves they've unlocked, field moves and level caps come from
+# eighteen. The main story's line, at the top of the badge being worked towards, shows only the step the save is on
+# now: what to do and where; side quests have their own Quests list. The lists are built ahead of time by
+# tools/unlocks.rb into patch/Data/badge_unlocks.rb (read the first time the screen opens); what the player owns, the tutor moves they've unlocked, field moves and level caps come from
 # their game. The file, setting and code keep the name Unlocks it first had, so a player's setting carries over.
 module BadgeUnlocks
   LABEL = "Guide"
@@ -60,27 +61,50 @@ module BadgeUnlocks
       [tracker[2], steps.reverse.find { |step| step[0] <= value } || steps.first, tracker[5]]
     end
 
+    # A quest's line: what to do and where; a tally (the Department Store stickers) says how many of how many instead.
+    # Nil for a side quest not under way. The way's name is the step without its full stop, as the arrow's top line
+    # adds its own words after it.
+    def quest_row(name, trackers, side)
+      episode, step, note = quest_step(trackers, side)
+      return nil if side && (step.nil? || trackers.all? { |tracker| flag(tracker) <= 0 })
+      return Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
+      _from, todo, place, heading, spots, near, needle = step
+      tally = trackers.find { |tracker| tracker[6] }
+      text = tally ? _INTL("{1}: {2} of {3}", name, flag(tally), tally[3]) : _INTL("{1}: {2}", name, place)
+      detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
+      Row.new(text: text, detail: detail, next: true,
+              way: { name: tally ? name : todo.chomp("."), spots: spots, needle: needle, near: near,
+                     done: -> { quest_step(trackers, side) != [episode, step, note] } })
+    end
+
     def tracker_done?(tracker)
       value = flag(tracker)
       value == tracker[3] || (value > tracker[3] && tracker[4].last[0] < tracker[3])
     end
 
-    # Each quest's line for the top of the Guide: what to do now and where, with the arrow's way there. The main story
-    # always has one; a side quest only once it's started and until it's done, so none is given away. A tally (the
-    # Department Store stickers) says how many of how many instead of a place.
-    def quest_rows
-      data[:quests].filter_map do |name, trackers, side|
-        episode, step, note = quest_step(trackers, side)
-        next if side && (step.nil? || trackers.all? { |tracker| flag(tracker) <= 0 })
-        next Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
-        _from, todo, place, heading, spots, near, needle = step
-        tally = trackers.find { |tracker| tracker[6] }
-        text = tally ? _INTL("{1}: {2} of {3}", name, flag(tally), tally[3]) : _INTL("{1}: {2}", name, place)
-        detail = [todo, note, episode, heading ? _INTL("Walkthrough: {1}", heading) : nil].compact
-        Row.new(text: text, detail: detail, next: true,
-                way: { name: tally ? name : todo, spots: spots, needle: needle, near: near,
-                       done: -> { quest_step(trackers, side) != [episode, step, note] } })
-      end
+    # The main story's line, which heads the list of the badge the player is working towards: what to do now and
+    # where, with the arrow's way there.
+    def story_row
+      name, trackers = data[:quests].find { |_, _, side| !side }
+      name && quest_row(name, trackers, false)
+    end
+
+    # The badge group the story's line goes in: the next badge's, or the post-game once all are won.
+    def story_group
+      earned >= ALL ? :post : earned + 1
+    end
+
+    # The lines of the Guide's Quests: each side quest once it's started and until it's done, so none is given away.
+    def side_rows
+      data[:quests].filter_map { |name, trackers, side| quest_row(name, trackers, true) if side }
+    end
+
+    # The way the arrow takes to the quest's current step (a Guide line's `way`), or nil while it isn't under way:
+    # how another part of the pack leads to a quest (a Department Store floor to the sticker it wants).
+    def quest_way(name)
+      found = data && data[:quests].find { |quest, _, _| quest == name }
+      row = found && quest_row(*found)
+      row && row.way
     end
 
     def forget
@@ -451,15 +475,23 @@ class Scene_BadgeUnlocks
   def badge_view
     data = BadgeUnlocks.data
     return View.new(_INTL("Guide"), [], 0, 0, _INTL("The guide's lists are missing: install the pack again.")) unless data
-    rows = BadgeUnlocks.quest_rows
+    rows = []
     rows << BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
                                   open: -> { search_view })
+    quests = BadgeUnlocks.side_rows
+    rows << BadgeUnlocks::Row.new(text: _INTL("Quests ({1})", quests.size),
+                                  detail: [_INTL("Side quests you've started, and the Department Store stickers")],
+                                  open: lambda {
+                                    View.new(_INTL("Quests"), BadgeUnlocks.side_rows, 0, 0,
+                                             _INTL("No side quest under way. One shows here once you start it."))
+                                  })
     rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
                                   detail: [_INTL("Everything the badges you have open up, together")],
                                   open: -> { category_view(:current) })
     before = rows.size
     BadgeUnlocks.groups.each do |group|
       detail = BadgeUnlocks.next_badge?(group) ? [_INTL("Your next badge")] : []
+      detail << _INTL("The main story's next step is here") if group == BadgeUnlocks.story_group
       rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(group), detail: detail,
                                     next: BadgeUnlocks.next_badge?(group), open: -> { category_view(group) })
     end
@@ -469,11 +501,14 @@ class Scene_BadgeUnlocks
     view
   end
 
+  # A badge's lists by kind; the badge the player is working towards starts with the main story's step.
   def category_view(group)
     rows = BadgeUnlocks.categories(group).map do |label, list|
       BadgeUnlocks::Row.new(text: _INTL("{1} ({2})", label, list.size), detail: [],
                             open: -> { View.new(_INTL("{1}: {2}", BadgeUnlocks.short(group), label), list, 0, 0) })
     end
+    story = group == BadgeUnlocks.story_group && BadgeUnlocks.story_row
+    rows.unshift(story) if story
     View.new(BadgeUnlocks.title(group), rows, 0, 0, _INTL("Nothing new with this badge."))
   end
 

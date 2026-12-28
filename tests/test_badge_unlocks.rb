@@ -214,10 +214,10 @@ class BadgeUnlocksTest < Minitest::Test
   def test_the_screen_goes_from_badges_to_categories_to_lines
     scene = Scene_BadgeUnlocks.new(4)
     view = scene.send(:badge_view)
-    assert_equal ["Search", "All current", "Before the first badge", "1: Volt Badge (Julia)", "2: Canopy Badge (Florinia)"],
-                 view.rows.map(&:text)
-    assert_equal [3, [false, false, false, false, true]], [view.index, view.rows.map { |r| !!r.next }]
-    categories = scene.send(:open, view.rows[3])
+    assert_equal ["Search", "Quests (0)", "All current", "Before the first badge", "1: Volt Badge (Julia)",
+                  "2: Canopy Badge (Florinia)"], view.rows.map(&:text)
+    assert_equal [4, [false, false, false, false, false, true]], [view.index, view.rows.map { |r| !!r.next }]
+    categories = scene.send(:open, view.rows[4])
     assert_equal "1: Volt Badge (Julia)", categories.title
     assert_equal "TMs (1)", categories.rows[3].text
     shops = scene.send(:open, categories.rows[7])
@@ -363,7 +363,7 @@ class BadgeUnlocksTest < Minitest::Test
     $game_switches = Switches.new
     switches.each { |id, on| $game_switches[id] = on }
     $game_variables = Hash.new(0).merge(variables)
-    BadgeUnlocks.quest_rows.first
+    BadgeUnlocks.story_row
   end
 
   # The story's line shows the step the save is on: the furthest tracker started, or the next one's first step once
@@ -376,7 +376,7 @@ class BadgeUnlocksTest < Minitest::Test
     row = story_line(switches: { 30 => true, 62 => true }, variables: { 56 => 7 })
     assert_equal ["Main story: Obsidia Slums", ["Head to Obsidia Slums.", "Episode 2: Reap", "Walkthrough: Obsidia Slums B1F"]],
                  [row.text, row.detail]
-    assert_equal({ name: "Head to Obsidia Slums.", spots: [[95, 28]], needle: nil, near: true }, row.way.except(:done))
+    assert_equal({ name: "Head to Obsidia Slums", spots: [[95, 28]], needle: nil, near: true }, row.way.except(:done))
     refute row.way[:done].call   # the arrow it starts ends once the story moves past this step
     $game_variables[56] = 12
     assert row.way[:done].call
@@ -408,12 +408,14 @@ class BadgeUnlocksTest < Minitest::Test
   def test_side_quests_show_only_while_under_way_and_a_tally_counts
     rows = lambda do |variables|
       story_line(variables: variables, data: SIDE)
-      BadgeUnlocks.quest_rows
+      BadgeUnlocks.side_rows
     end
-    assert_equal ["Main story: Lower Peridot Ward"], rows.call({}).map(&:text)
-    police, stickers = rows.call(78 => 2, 175 => 3).drop(1)
+    assert_empty rows.call({})
+    police, stickers = rows.call(78 => 2, 175 => 3)
     assert_equal ["Police quest: Jasper Ward", ["Search around Jasper Ward.", "Ask around."]], [police.text, police.detail]
-    assert_equal({ name: "Search around Jasper Ward.", spots: [[60, 2]], needle: nil, near: true }, police.way.except(:done))
+    assert_equal({ name: "Search around Jasper Ward", spots: [[60, 2]], needle: nil, near: true }, police.way.except(:done))
+    assert_equal police.way.except(:done), BadgeUnlocks.quest_way("Police quest").except(:done)   # for the arrow's fallbacks
+    assert_nil BadgeUnlocks.quest_way("Nothing like it")
     assert_equal ["Department Store stickers: 3 of 11", ["Talk to whoever still has one to give.", "Each opens a floor."]],
                  [stickers.text, stickers.detail]
     assert_equal({ name: "Department Store stickers", spots: [[294, 25], [23, 13]], needle: "$game_variables[175]", near: false },
@@ -423,7 +425,8 @@ class BadgeUnlocksTest < Minitest::Test
     refute stickers.way[:done].call
     $game_variables[175] = 11
     assert stickers.way[:done].call   # the last one ends it
-    assert_equal ["Main story: Lower Peridot Ward"], rows.call(78 => 5, 175 => 11).map(&:text)
+    assert_empty rows.call(78 => 5, 175 => 11)
+    assert_nil BadgeUnlocks.quest_way("Police quest")   # done
   ensure
     $game_switches = $game_variables = nil
   end
@@ -433,7 +436,7 @@ class BadgeUnlocksTest < Minitest::Test
     real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
     lines = lambda do |variables|
       story_line(variables: variables, data: real)
-      BadgeUnlocks.quest_rows.drop(1).map(&:text)
+      BadgeUnlocks.side_rows.map(&:text)
     end
     assert_empty lines.call({})
     assert_equal ["Police quest: Jasper Ward"], lines.call(78 => 1)
@@ -449,11 +452,24 @@ class BadgeUnlocksTest < Minitest::Test
     $game_switches = $game_variables = nil
   end
 
-  def test_the_story_line_tops_the_guide_and_the_newest_badge_stays_picked
-    story_line
-    view = Scene_BadgeUnlocks.new.send(:badge_view)
-    assert_equal ["Main story: Lower Peridot Ward", "Search", "All current"], view.rows.first(3).map(&:text)
-    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text
+  # Side quests have their own Quests list at the top; the main story's step heads the badge the player is working
+  # towards (MacLeod: "put quests in their own section, main story can go in the current chapter").
+  def test_quests_have_their_own_list_and_the_story_heads_the_next_badge
+    story_line(variables: { 78 => 2 }, data: SIDE)
+    scene = Scene_BadgeUnlocks.new
+    view = scene.send(:badge_view)
+    assert_equal ["Search", "Quests (1)", "All current"], view.rows.first(3).map(&:text)
+    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text   # the newest badge stays picked
+    quests = view.rows[1].open.call
+    assert_equal ["Police quest: Jasper Ward"], quests.rows.map(&:text)
+    next_badge = view.rows.find { |row| row.next }
+    assert_includes next_badge.detail, "The main story's next step is here"
+    chapter = scene.send(:category_view, BadgeUnlocks.story_group)
+    assert_equal "Main story: Lower Peridot Ward", chapter.rows.first.text
+    refute_equal "Main story: Lower Peridot Ward", scene.send(:category_view, 1).rows.first&.text   # only there
+    story_line(data: SIDE)
+    assert_equal "Quests (0)", Scene_BadgeUnlocks.new.send(:badge_view).rows[1].text
+    assert_equal :post, (BadgeUnlocks.stub(:earned, 18) { BadgeUnlocks.story_group })
   ensure
     $game_switches = $game_variables = nil
   end

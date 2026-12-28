@@ -309,6 +309,26 @@ class GuideArrowTest < Minitest::Test
     assert_equal :none, find([[2, 1]])[0]
   end
 
+  # A scene it can't follow closes its tile on the way, but not when the scene is where it leads: getting there is the
+  # point (Azurine Island: Aster and Eclipse's ambush, a touch tile in the middle of the island).
+  def test_a_scene_it_cant_follow_can_still_be_the_goal
+    scene = ->(id, x) { event(id, x, 1, page([cmd(111, 0, 12, "pbTrainerBattle(:ASTER)"), cmd(412, 0)], trigger: 1)) }
+    map(1, ['#.###', '.....', '#.###'], scene.call(1, 2), ball(2, 4, 1))
+    stand(1, 0, 1)
+    assert_equal 2, steps(find([[1, 1]], needle: nil))
+    assert_equal :none, find([[1, 2]])[0]   # past it, the scene still bars the way
+  end
+
+  # A scene that moves the player on (a transfer, a cutscene walk) still counts as reached once its tile is (Lapis Gym,
+  # Calcenon Checkpoint).
+  def test_a_scene_that_moves_the_player_on_is_still_the_goal
+    scene = event(1, 2, 0, page([cmd(201, 0, 0, 2, 0, 0, 2, 0)], trigger: 1))
+    map(1, ['...'], scene)
+    map(2, ['.'])
+    stand(1, 0, 0)
+    assert_equal 2, steps(find([[1, 1]], needle: nil))
+  end
+
   # A guard on the way that turns the player back unless a condition it can't read holds: never walked through.
   def test_a_tile_that_may_turn_the_player_back_is_closed
     back = RPG::MoveRoute.new([RPG::MoveCommand.new(13, [])])
