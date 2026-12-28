@@ -435,7 +435,9 @@ module GuideArrow
       end
       moved = ran.grep(Array)
       return moved.map { |to, c| [to, c - 1 + cost] } unless moved.empty?   # the step itself set it off
-      return [] if ran.include?(:unknown)
+      # A touch event it can't follow closes its tile, unless it is the target itself: a scene that starts there is the
+      # place to get to, wherever it then takes the player.
+      return [] if ran.include?(:unknown) && !target_at?(area, x, y)
       tag = area.tag(x, y)
       if tag == PBTerrain::WaterfallCrest && dir == 2   # Kernel.pbDescendWaterfall
         y += 1 while area.valid?(x, y + 1) && waterfall?(area.tag(x, y))
@@ -445,6 +447,10 @@ module GuideArrow
         x, y = slide(area, x, y, conveyor(tag)) { |t| conveyor(t) }
       end
       [[Finder.key(area.id, x, y), cost]]
+    end
+
+    def target_at?(area, x, y)
+      area.events_at(x, y).any? { |ev| (@target.spots || []).any? { |map, event| map == area.id && event == ev.id } }
     end
 
     # Slides on while the tile under the player is one the block accepts and the next step is open; a conveyor turns.
