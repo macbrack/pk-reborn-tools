@@ -264,12 +264,19 @@ module BadgeUnlocks
       when :floor
         name = _INTL("Department Store {1}", entry.key)
         sticker = way(entry, name)
-        sticker[:instead] = -> { quest_way(STICKERS, unstarted: true) } if sticker   # a floor the elevator won't go to yet
+        sticker[:instead] = -> { floor_key } if sticker   # a floor the elevator won't go to yet
         Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }), way: sticker)
       when :mining
         Row.new(text: entry.key, detail: [_INTL("Mining spots: {1}", entry.extra), after_line(entry)].compact,
                 way: way(entry, _INTL("Mining spot"), needle: "pbMiningGame"))
       end
+    end
+
+    # What opens the store's upper floors: the Membership Card, which the elevator asks for first, then the stickers.
+    def floor_key
+      return quest_way(STICKERS, unstarted: true) if owned?(:MEMBERSHIPCARD)
+      card = data[:entries].find { |entry| entry.kind == :item && entry.key == :MEMBERSHIPCARD }
+      card && way(card, getItemName(:MEMBERSHIPCARD), needle: ":MEMBERSHIPCARD", item: :MEMBERSHIPCARD)
     end
 
     def lines(entry)

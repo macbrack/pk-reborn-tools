@@ -432,12 +432,18 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   # The shipped side quests: none shows on a fresh save; one started shows its step until it's done.
-  # A Department Store floor the elevator won't go to yet leads to the stickers instead, even before the first one.
+  # A Department Store floor the elevator won't go to yet leads to the Membership Card, then to the stickers, even
+  # before the first one.
   def test_a_floor_leads_to_the_sticker_quest_when_locked
     real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
     story_line(variables: {}, data: real)
     floor = BadgeUnlocks.data[:entries].find { |e| e.kind == :floor && e.spots && !e.spots.empty? }
     way = BadgeUnlocks.send(:row_for, floor).way
+    $cache.items[:MEMBERSHIPCARD] = ItemData.new("Membership Card", {}, "", 0)
+    $PokemonBag = Bag.new([])
+    card = way[:instead].call   # the elevator asks for the Membership Card before any sticker
+    assert_equal ["Membership Card", :MEMBERSHIPCARD, ":MEMBERSHIPCARD"], [card[:name], card[:item], card[:needle]]
+    $PokemonBag = Bag.new([:MEMBERSHIPCARD])
     sticker = way[:instead].call
     assert_equal BadgeUnlocks::STICKERS, sticker[:name]
     refute_empty sticker[:spots]
