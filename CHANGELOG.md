@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.0 - 2026-12-28
+- Side quests and the Department Store stickers now have their own Quests list at the top of the Guide, and the main story step sits at the top of the badge you're working towards.
+- Show the way now leads onto a story scene's own spot (it said "no way there right now" on Azurine Island), and the arrow's top line no longer shows a stray full stop.
+
 ## 1.26.0 - 2026-12-28
 - Guide: the arrow is on your registered-item button only. While it's showing the way, one press anywhere in the Guide stops it, even right as the Guide opens, and the line under the list says what it's showing. The "Show the way" and "Stop showing the way" lines are gone, so opening a line shows only its details.
 
