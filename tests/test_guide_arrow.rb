@@ -552,6 +552,31 @@ class GuideArrowTest < Minitest::Test
     refute GuideArrow.active?
   end
 
+  # A target the player can't reach yet leads to what unlocks it, says so, and turns back to the target once it
+  # opens; with nothing to unlock it, it says there's no way.
+  def test_a_locked_target_leads_to_what_unlocks_it
+    locked = event(1, 1, 0, page([cmd(111, 0, 0, 5, 0), cmd(201, 1, 0, 2, 0, 0, 2, 0), cmd(412, 0)], trigger: 1))
+    map(1, ['....'], locked, ball(2, 3, 0))
+    map(2, ['..'], ball(1, 1, 0))
+    stand(1, 0, 0)
+    GuideArrow.start("6F", [[2, 1]], instead: -> { { name: "Stickers", spots: [[1, 2]], needle: nil } })
+    frame until GuideArrow.state != :finding && !GuideArrow.instance_variable_get(:@fiber)
+    assert_equal "6F: quest locked, 2 steps to Stickers", $shown.last
+    $game_player.x = 2
+    frame
+    assert_equal "6F: quest locked, Stickers is here", $shown.last
+    $game_player.x = 0
+    $game_switches[5] = true
+    GuideArrow.replan
+    frame while GuideArrow.instance_variable_get(:@fiber)
+    assert_nil GuideArrow.locked
+    assert_match(/\A6F: \d+ steps\z/, $shown.last)
+    $game_switches[5] = false
+    GuideArrow.start("6F", [[2, 1]], instead: -> { nil })
+    frame while GuideArrow.instance_variable_get(:@fiber)
+    assert_equal "6F: no way there right now", $shown.last
+  end
+
   def test_another_save_stops_it
     map(1, ['...'], ball(1, 2, 0))
     stand(1, 0, 0)

@@ -432,6 +432,22 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   # The shipped side quests: none shows on a fresh save; one started shows its step until it's done.
+  # A Department Store floor the elevator won't go to yet leads to the stickers instead, even before the first one.
+  def test_a_floor_leads_to_the_sticker_quest_when_locked
+    real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
+    story_line(variables: {}, data: real)
+    floor = BadgeUnlocks.data[:entries].find { |e| e.kind == :floor && e.spots && !e.spots.empty? }
+    way = BadgeUnlocks.send(:row_for, floor).way
+    sticker = way[:instead].call
+    assert_equal BadgeUnlocks::STICKERS, sticker[:name]
+    refute_empty sticker[:spots]
+    assert_nil BadgeUnlocks.quest_way(BadgeUnlocks::STICKERS)   # not started: the Guide's own Quests keep it hidden
+    $game_variables[175] = 11
+    assert_nil way[:instead].call   # every sticker given: nothing left to unlock
+  ensure
+    $game_switches = $game_variables = nil
+  end
+
   def test_the_shipped_side_quests_follow_real_save_values
     real = File.read(File.join(ROOT, BadgeUnlocks::FILE))
     lines = lambda do |variables|
@@ -531,7 +547,7 @@ class BadgeUnlocksTest < Minitest::Test
     scene.send(:refresh)
     assert_includes $drawn.map(&:first), "Your registered-item button shows the way here."
     press(scene, Input::Y)
-    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil }], GuideArrow.started
+    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil, instead: nil }], GuideArrow.started
     assert_equal ["Type: Electric", "Category: Special"], scene.send(:open, tm).rows.first(2).map(&:text)
     shop = category(1, "Shops").first
     assert_equal ["Fire Stone - 2100", "Snover - 600 Coins", "TM57 - 3000"], scene.send(:open, shop).rows.map(&:text)

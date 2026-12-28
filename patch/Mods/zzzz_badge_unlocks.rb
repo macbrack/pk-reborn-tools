@@ -13,6 +13,7 @@ module BadgeUnlocks
   LABEL = "Guide"
   FILE = "patch/Data/badge_unlocks.rb"
   ALL = 18
+  STICKERS = "Department Store stickers"   # the quest (data/unlocks/quests.csv) whose stickers open the floors
   # A field move's badge, by the game's own setting (Scripts/Reborn/Settings.rb).
   FIELD_MOVES = [[:CUT, :BADGEFORCUT], [:FLASH, :BADGEFORFLASH], [:ROCKSMASH, :BADGEFORROCKSMASH],
                  [:STRENGTH, :BADGEFORSTRENGTH], [:SURF, :BADGEFORSURF], [:DIVE, :BADGEFORDIVE],
@@ -62,11 +63,12 @@ module BadgeUnlocks
     end
 
     # A quest's line: what to do and where; a tally (the Department Store stickers) says how many of how many instead.
-    # Nil for a side quest not under way. The way's name is the step without its full stop, as the arrow's top line
+    # Nil for a side quest not under way, unless `unstarted` (asked for by name, as a locked floor asks for its
+    # stickers, which the floor's own line has already named). The way's name is the step without its full stop, as the arrow's top line
     # adds its own words after it.
-    def quest_row(name, trackers, side)
+    def quest_row(name, trackers, side, unstarted: false)
       episode, step, note = quest_step(trackers, side)
-      return nil if side && (step.nil? || trackers.all? { |tracker| flag(tracker) <= 0 })
+      return nil if side && (step.nil? || (!unstarted && trackers.all? { |tracker| flag(tracker) <= 0 }))
       return Row.new(text: _INTL("{1}: done", name), detail: [_INTL("You've seen it through to the end.")]) unless step
       _from, todo, place, heading, spots, near, needle = step
       tally = trackers.find { |tracker| tracker[6] }
@@ -99,11 +101,12 @@ module BadgeUnlocks
       data[:quests].filter_map { |name, trackers, side| quest_row(name, trackers, true) if side }
     end
 
-    # The way the arrow takes to the quest's current step (a Guide line's `way`), or nil while it isn't under way:
-    # how another part of the pack leads to a quest (a Department Store floor to the sticker it wants).
-    def quest_way(name)
+    # The way the arrow takes to the quest's current step (a Guide line's `way`), or nil while it isn't under way
+    # (`unstarted`: or its first step): how another part of the pack leads to a quest (a Department Store floor to the
+    # sticker it wants).
+    def quest_way(name, unstarted: false)
       found = data && data[:quests].find { |quest, _, _| quest == name }
-      row = found && quest_row(*found)
+      row = found && quest_row(*found, unstarted: unstarted)
       row && row.way
     end
 
@@ -260,8 +263,9 @@ module BadgeUnlocks
         Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra), way: way(entry, entry.key))
       when :floor
         name = _INTL("Department Store {1}", entry.key)
-        Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }),
-                way: way(entry, name))
+        sticker = way(entry, name)
+        sticker[:instead] = -> { quest_way(STICKERS, unstarted: true) } if sticker   # a floor the elevator won't go to yet
+        Row.new(text: name, detail: lines(entry), goods: goods(entry.extra.map { |key| [key, nil] }), way: sticker)
       when :mining
         Row.new(text: entry.key, detail: [_INTL("Mining spots: {1}", entry.extra), after_line(entry)].compact,
                 way: way(entry, _INTL("Mining spot"), needle: "pbMiningGame"))
@@ -454,7 +458,7 @@ class Scene_BadgeUnlocks
   def way_button(way)
     return GuideArrow.stop if GuideArrow.active?
     GuideArrow.start(way[:name], way[:spots], needle: way[:needle], item: way[:item], near: way[:near] || false,
-                     done: way[:done])
+                     done: way[:done], instead: way[:instead])
   end
 
   # The way the button shows from here: the picked line's own, else that of the line this list was opened from (a
