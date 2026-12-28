@@ -36,21 +36,23 @@ module GuideArrow
   # around that one, for something with nothing to see), the text a page that hands it over
   # holds (so a used-up ball or gift is skipped; nil for one that never runs out, like a shop or a tutor), and the item
   # whose arrival in the bag ends it; `near` leads only to the area around it, for what's meant to be searched for (a
-  # hidden item, a quest step); `done`, asked each time an event has run, ends it when true (a quest step moved on).
-  Target = Struct.new(:name, :spots, :needle, :item, :near, :had, :trainer, :done)
+  # hidden item, a quest step); `done`, asked each time an event has run, ends it when true (a quest step moved on);
+  # `instead`, asked when there's no way there, gives the way to what unlocks it (a Department Store floor's sticker
+  # quest), or nil.
+  Target = Struct.new(:name, :spots, :needle, :item, :near, :had, :trainer, :done, :instead)
 
   class << self
-    attr_reader :target, :state, :steps
+    attr_reader :target, :state, :steps, :locked
 
-    def start(name, spots, needle: nil, item: nil, near: false, done: nil)
+    def start(name, spots, needle: nil, item: nil, near: false, done: nil, instead: nil)
       had = item && $PokemonBag ? $PokemonBag.pbQuantity(item) : 0
-      @target = Target.new(name, spots, needle, item, near, had, $Trainer && $Trainer.object_id, done)
+      @target = Target.new(name, spots, needle, item, near, had, $Trainer && $Trainer.object_id, done, instead)
       @path = nil
       replan
     end
 
     def stop
-      @target = @fiber = @path = @state = nil
+      @target = @fiber = @path = @state = @locked = nil
       Overlay.hide
     end
 
@@ -94,7 +96,15 @@ module GuideArrow
       ((Math.atan2(-dy, dx) * 180 / Math::PI / 45).round * 45) % 360
     end
 
+    # While the target is locked, what the walk leads to instead comes first: "quest locked, 12 steps to ...".
     def status_line
+      return _INTL("quest locked, no way to {1} right now", @locked) if @locked && @state == :none
+      return plain_status unless @locked && @state == :route
+      return _INTL("quest locked, {1} steps to {2}", @steps, @locked) if @steps.to_i > 0
+      @near ? _INTL("quest locked, search around here for {1}", @locked) : _INTL("quest locked, {1} is here", @locked)
+    end
+
+    def plain_status
       case @state
       when :finding then _INTL("finding the way...")
       when :route
@@ -109,12 +119,25 @@ module GuideArrow
     # Plan again from where the player stands; the old arrow stays until the new path is ready.
     def replan
       @state = :finding unless @path
-      finder = Finder.new(@target)
+      target = @target
       start = node_here
-      @fiber = Fiber.new { |deadline| finder.search(start, deadline) }
+      @fiber = Fiber.new { |deadline| search(target, start, deadline) }
     end
 
     private
+
+    # The way to the target, or, when there's none and something unlocks it, the way to that; sixth, the name of what
+    # unlocks it, so the top line says the target is locked even when there's no way to that yet. The
+    # target itself is searched first every time, so the arrow turns back to it once it opens.
+    def search(target, start, deadline)
+      result = Finder.new(target).search(start, deadline)
+      return result + [nil] unless result[0] == :none && target.instead
+      way = target.instead.call
+      return result + [nil] unless way
+      unlock = Target.new(way[:name], way[:spots], way[:needle], nil, way[:near] || false)
+      found = Finder.new(unlock).search(start, Fiber.yield(nil))
+      found[0] == :route ? found + [way[:name]] : result + [way[:name]]   # locked, and no way to the key either
+    end
 
     def got
       @got -= 1
@@ -126,7 +149,7 @@ module GuideArrow
       result = @fiber.resume(clock + BUDGET)
       return if result.nil? && @fiber.alive?
       @fiber = nil
-      @state, @path, @leave, @costs, @near = result
+      @state, @path, @leave, @costs, @near, @locked = result
       @at = nil
       @index = nil
     end
