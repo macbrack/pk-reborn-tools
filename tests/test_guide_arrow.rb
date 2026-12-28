@@ -572,6 +572,9 @@ class GuideArrowTest < Minitest::Test
     assert_nil GuideArrow.locked
     assert_match(/\A6F: \d+ steps\z/, $shown.last)
     $game_switches[5] = false
+    GuideArrow.start("6F", [[2, 1]], instead: -> { { name: "Stickers", spots: [[3, 1]], needle: nil } })
+    frame while GuideArrow.instance_variable_get(:@fiber)
+    assert_equal "6F: quest locked, no way to Stickers right now", $shown.last
     GuideArrow.start("6F", [[2, 1]], instead: -> { nil })
     frame while GuideArrow.instance_variable_get(:@fiber)
     assert_equal "6F: no way there right now", $shown.last

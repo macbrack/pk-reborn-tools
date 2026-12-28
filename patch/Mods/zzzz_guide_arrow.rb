@@ -98,6 +98,7 @@ module GuideArrow
 
     # While the target is locked, what the walk leads to instead comes first: "quest locked, 12 steps to ...".
     def status_line
+      return _INTL("quest locked, no way to {1} right now", @locked) if @locked && @state == :none
       return plain_status unless @locked && @state == :route
       return _INTL("quest locked, {1} steps to {2}", @steps, @locked) if @steps.to_i > 0
       @near ? _INTL("quest locked, search around here for {1}", @locked) : _INTL("quest locked, {1} is here", @locked)
@@ -125,7 +126,8 @@ module GuideArrow
 
     private
 
-    # The way to the target, or, when there's none and something unlocks it, the way to that, named sixth; the
+    # The way to the target, or, when there's none and something unlocks it, the way to that; sixth, the name of what
+    # unlocks it, so the top line says the target is locked even when there's no way to that yet. The
     # target itself is searched first every time, so the arrow turns back to it once it opens.
     def search(target, start, deadline)
       result = Finder.new(target).search(start, deadline)
@@ -134,7 +136,7 @@ module GuideArrow
       return result + [nil] unless way
       unlock = Target.new(way[:name], way[:spots], way[:needle], nil, way[:near] || false)
       found = Finder.new(unlock).search(start, Fiber.yield(nil))
-      found[0] == :route ? found + [way[:name]] : result + [nil]
+      found[0] == :route ? found + [way[:name]] : result + [way[:name]]   # locked, and no way to the key either
     end
 
     def got
