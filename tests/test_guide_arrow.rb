@@ -320,7 +320,7 @@ class GuideArrowTest < Minitest::Test
   end
 
   # A scene that moves the player on (a transfer, a cutscene walk) still counts as reached once its tile is (Lapis Gym,
-  # Calcenon Checkpoint); used up, it is just a transfer.
+  # Calcenon Checkpoint).
   def test_a_scene_that_moves_the_player_on_is_still_the_goal
     scene = event(1, 2, 0, page([cmd(201, 0, 0, 2, 0, 0, 2, 0)], trigger: 1))
     map(1, ['...'], scene)
