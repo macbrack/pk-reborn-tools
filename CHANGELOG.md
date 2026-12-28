@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.28.0 - 2026-12-28
+- Guide: showing the way to a Department Store floor you haven't unlocked, or to something only sold there, now leads to the Membership Card if you need it, or else to the nearest sticker still to get, and the top line says the floor is quest locked. Once you have it, the arrow turns back to the floor.
+
 ## 1.27.0 - 2026-12-28
 - Side quests and the Department Store stickers now have their own Quests list at the top of the Guide, and the main story step sits at the top of the badge you're working towards.
 - Show the way now leads onto a story scene's own spot (it said "no way there right now" on Azurine Island), and the arrow's top line no longer shows a stray full stop.
