@@ -289,9 +289,8 @@ class BadgeUnlocksTest < Minitest::Test
     tms = category(1, "TMs")
     details = scene.send(:open, tms.first)
     assert_equal "Charge Beam", details.title
-    assert_equal ["Show the way", "Type: Electric", "Category: Special", "Power: 50", "Accuracy: 90", "PP: 10"],
-                 details.rows.map(&:text)
-    assert_equal ["May raise Sp. Atk."], details.rows[1].detail
+    assert_equal ["Type: Electric", "Category: Special", "Power: 50", "Accuracy: 90", "PP: 10"], details.rows.map(&:text)
+    assert_equal ["May raise Sp. Atk."], details.rows.first.detail
     tutor = category(1, "Move tutors").first
     assert_equal ["Onyx Trainers' School", "Teaches Snore, Bind"], tutor.detail
     snore = scene.send(:open, scene.send(:open, tutor).rows.first)
@@ -506,64 +505,77 @@ class BadgeUnlocksTest < Minitest::Test
     $game_switches = $game_variables = nil
   end
 
-  # A line whose places the Guide knows opens "Show the way" first; the arrow then runs until the player stops it from
-  # the top of the badge list.
-  def test_show_the_way_starts_the_arrow_and_the_badge_list_stops_it
+  def guide_scene(*views)
+    scene = Scene_BadgeUnlocks.new
+    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
+    scene.instance_variable_set(:@views, views)
+    scene
+  end
+
+  def press(scene, button)
+    Input.pressed = button
+    scene.update
+  ensure
+    Input.pressed = nil
+  end
+
+  # The registered-item button, as the player has it bound, shows the way to the line picked; the lists themselves
+  # carry no arrow lines, and opening a line opens only what it always did.
+  def test_the_registered_item_button_shows_the_way_from_the_line
     tm = category(1, "TMs").first
     assert_equal({ name: "TM57", spots: [[38, 4]], needle: ":TM57", item: :TM57 }, tm.way)
     assert_nil category(1, "Items").first.way   # no places known: nothing to show
-
-    scene = Scene_BadgeUnlocks.new
-    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
-    scene.instance_variable_set(:@views, [scene.send(:badge_view)])
-    details = scene.send(:open, tm)
-    assert_equal ["Show the way", "Type: Electric"], details.rows.first(2).map(&:text)
-    scene.instance_variable_get(:@views) << details
-    scene.send(:act, details.rows.first)
-    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil }], GuideArrow.started
-    assert_equal ["Stop showing the way", true], [details.rows.first.text, details.rows.first.done]
-    assert_equal "Stop showing the way", scene.send(:open, tm).rows.first.text
-
-    view = scene.send(:badge_view)
-    assert_equal ["Stop showing the way", ["TM57"]], [view.rows.first.text, view.rows.first.detail]
-    assert_equal "1: Volt Badge (Julia)", view.rows[view.index].text   # still on the newest badge
-    scene.instance_variable_set(:@views, [view])
-    scene.send(:act, view.rows.first)
-    refute GuideArrow.active?
-    assert_equal "Search", scene.instance_variable_get(:@views)[0].rows.first.text
-  end
-
-  def test_a_shop_or_tutor_with_known_places_opens_its_way_before_its_stock
-    BadgeUnlocks.data[:entries].find { |e| e.key == "Onyx Arcade" }.spots = [[100, 2]]
-    shop = category(1, "Shops").first
-    stock = Scene_BadgeUnlocks.new.send(:open, shop)
-    assert_equal ["Show the way", "Fire Stone - 2100"], stock.rows.first(2).map(&:text)
-    assert_equal 4, stock.rows.size
-    assert_equal 3, shop.goods.size   # the shop's own list is left as it was
-  end
-
-  # The registered-item button, as the player has it bound, turns the arrow on and off on the line itself, and the
-  # line says so.
-  def test_the_registered_item_button_shows_the_way_from_the_line
-    scene = Scene_BadgeUnlocks.new
-    scene.instance_variable_set(:@sprites, { "text" => Struct.new(:bitmap).new(TextBitmap.new) })
     tms = Scene_BadgeUnlocks::View.new("TMs", category(1, "TMs"), 0, 0)
-    scene.instance_variable_set(:@views, [scene.send(:badge_view), tms])
+    scene = guide_scene(Scene_BadgeUnlocks.new.send(:badge_view), tms)
     $drawn = []
     scene.send(:refresh)
-    assert($drawn.any? { |t| t[0].include?("registered-item button") })
-    Input.pressed = Input::Y
-    scene.update
-    assert_equal "TM57", GuideArrow.target.name
-    assert_equal "Stop showing the way", scene.send(:open, tms.rows.first).rows.first.text
-    scene.update
+    assert_includes $drawn.map(&:first), "Your registered-item button shows the way here."
+    press(scene, Input::Y)
+    assert_equal ["TM57", [[38, 4]], { needle: ":TM57", item: :TM57, near: false, done: nil }], GuideArrow.started
+    assert_equal ["Type: Electric", "Category: Special"], scene.send(:open, tm).rows.first(2).map(&:text)
+    shop = category(1, "Shops").first
+    assert_equal ["Fire Stone - 2100", "Snover - 600 Coins", "TM57 - 3000"], scene.send(:open, shop).rows.map(&:text)
+  end
+
+  # While the arrow runs, the button stops it from any line, so it can be stopped the moment the Guide opens, and
+  # every line says so first.
+  def test_the_button_stops_the_arrow_from_anywhere_in_the_guide
+    GuideArrow.start("Fire Stone", [[7, 2]])
+    badges = Scene_BadgeUnlocks.new.send(:badge_view)
+    refute_includes badges.rows.map(&:text), "Stop showing the way"
+    scene = guide_scene(badges)
+    $drawn = []
+    scene.send(:refresh)
+    details = $drawn.select { |t| t[2] >= Scene_BadgeUnlocks::DETAIL_Y }.map(&:first)
+    assert_equal "Showing the way to Fire Stone: your registered-item button stops it.", details.first(2).join(" ")
+    press(scene, Input::Y)   # on a badge line, which has no way of its own
     refute GuideArrow.active?
-    assert_equal "Show the way", scene.send(:open, tms.rows.first).rows.first.text
-    tms.index = 0
-    scene.instance_variable_set(:@views, [scene.send(:badge_view)])
-    scene.update   # a line with no way: nothing happens
+    press(scene, Input::Y)   # stopped, and the badge line has nothing to show
     refute GuideArrow.active?
-  ensure
-    Input.pressed = nil
+  end
+
+  # What a line opens shows that line's way from any of its own lines, the hint coming first however long the
+  # details run, so the button still works where the "Show the way" line used to be.
+  def test_the_button_shows_the_way_from_what_a_line_opens
+    tm = category(1, "TMs").first
+    tm.detail = ["A long line about where this TM is found that goes on and on " * 4]
+    scene = guide_scene(Scene_BadgeUnlocks.new.send(:badge_view))
+    details = scene.send(:open, tm)
+    scene.instance_variable_get(:@views) << details
+    details.index = 2
+    $drawn = []
+    scene.send(:refresh)
+    assert_equal "Your registered-item button shows the way here.",
+                 $drawn.find { |t| t[2] == Scene_BadgeUnlocks::DETAIL_Y }.first
+    press(scene, Input::Y)
+    assert_equal "TM57", GuideArrow.started.first
+    GuideArrow.stop
+    shop = category(1, "Shops").first
+    shop.way = { name: "Onyx Arcade", spots: [[38, 9]] }
+    scene = guide_scene(Scene_BadgeUnlocks.new.send(:badge_view))
+    stock = scene.send(:open, shop)
+    scene.instance_variable_get(:@views) << stock
+    item = scene.send(:open, stock.rows.first)
+    assert_equal shop.way, item.way   # an item opened from a shop's stock still leads to the shop
   end
 end
