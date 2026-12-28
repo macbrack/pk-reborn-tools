@@ -1,5 +1,5 @@
-# Guide arrow: "Show the way" on an item, TM, tutor, trade or shop in the Guide puts an arrow beside the player that
-# points along the shortest walk to the nearest place that still has it, across maps, and a line at the top of the
+# Guide arrow: the registered-item button on an item, TM, tutor, trade or shop in the Guide puts an arrow beside the
+# player that points along the shortest walk to the nearest place that still has it, across maps, and a line at the top of the
 # screen naming it with the steps left. Walking is in four directions, so the arrow (eight ways) points at where the
 # path is a few steps ahead.
 #

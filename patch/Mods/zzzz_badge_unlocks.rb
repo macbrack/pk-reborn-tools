@@ -23,10 +23,9 @@ module BadgeUnlocks
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
   # is); `next` the next badge; `tutor` the tutor who teaches a move, `at` where they stand; `move` a move and `item`
   # an item whose details the line opens (a TM opens its move); `way` what the Guide arrow needs to lead there
-  # (GuideArrow.start's arguments: name, spots, and needle, item, near as it wants them); `act` runs when picked;
-  # `shows` the way a "Show the way" line turns on and off.
-  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, :way, :act, :shows,
-                   keyword_init: true)
+  # (GuideArrow.start's arguments: name, spots, and needle, item, near, done as it wants them), started from the
+  # line by the registered-item button.
+  Row = Struct.new(:text, :detail, :done, :goods, :open, :next, :tutor, :at, :move, :item, :way, keyword_init: true)
   # `spots`: [map id, event id] of each event the entry stands for.
   Entry = Struct.new(:badges, :kind, :key, :place, :note, :extra, :after, :spots)
 
@@ -403,23 +402,19 @@ class Scene_BadgeUnlocks
       pbPlayCancelSE()
       @views.pop
       return $scene = Scene_Pokegear.new(@return_index) if @views.empty?
-      renew_badges if @views.size == 1
       refresh
     elsif Input.trigger?(Input::C)
       row = view.rows[view.index]
-      return act(row) if row && row.act
       opened = row && open(row)
       return unless opened
       pbPlayDecisionSE()
       @views << opened
       refresh
-    elsif Input.trigger?(Input::Y)   # the game's registered-item button, as the player has it bound
+    elsif Input.trigger?(Input::Y) && defined?(GuideArrow)   # the registered-item button, as the player has it bound
       row = view.rows[view.index]
-      way = row && (row.way || row.shows)
-      return unless way && defined?(GuideArrow)
+      return unless GuideArrow.active? || (row && row.way)
       pbPlayDecisionSE()
-      toggle_way(way)
-      renew_badges if @views.size == 1
+      way_button(row)
       refresh
     elsif Input.repeat?(Input::DOWN) && view.rows.size > 1
       move(view, 1)
@@ -430,62 +425,27 @@ class Scene_BadgeUnlocks
 
   private
 
-  def act(row)
-    pbPlayDecisionSE()
-    row.act.call
-    renew_badges if @views.size == 1
-    refresh
+  # Stops the arrow, whatever line is picked, so it can be stopped the moment the Guide opens; otherwise shows the
+  # way to the line's places.
+  def way_button(row)
+    return GuideArrow.stop if GuideArrow.active?
+    way = row.way
+    GuideArrow.start(way[:name], way[:spots], needle: way[:needle], item: way[:item], near: way[:near] || false,
+                     done: way[:done])
   end
 
-  # The badge list made again (the arrow's line comes and goes), the cursor kept on the line it was on.
-  def renew_badges
-    old = @views[0]
-    was = old.rows[old.index] && old.rows[old.index].text
-    view = badge_view
-    view.index = view.rows.index { |r| r.text == was } || [old.index, view.rows.size - 1].min
-    view.top = [[view.index - LINES + 1, old.top].max, view.index].min
-    @views[0] = view
-  end
-
-  def way_key
-    _INTL("Your registered-item button shows the way, or stops it.")
-  end
-
-  def showing?(way)
-    defined?(GuideArrow) && GuideArrow.active? && GuideArrow.target.name == way[:name] &&
-      GuideArrow.target.spots == way[:spots]
-  end
-
-  # Starts the arrow on a line's way, or stops it when it's already showing that way; every "Show the way" line on
-  # screen says which it now does.
-  def toggle_way(way)
-    if showing?(way)
-      GuideArrow.stop
-    else
-      GuideArrow.start(way[:name], way[:spots], needle: way[:needle], item: way[:item], near: way[:near] || false,
-                       done: way[:done])
-    end
-    @views.each { |view| view.rows = view.rows.map { |row| row.shows ? show_way_row(row.shows) : row } }
-  end
-
-  # "Show the way", or "Stop showing the way" while it's on: the arrow leads to the line's places once the menus
-  # close. The registered-item button does the same on the line itself.
-  def show_way_row(way)
-    on = showing?(way)
-    BadgeUnlocks::Row.new(text: on ? _INTL("Stop showing the way") : _INTL("Show the way"), done: on, shows: way,
-                          detail: [_INTL("An arrow on the map points the shortest way there."), way_key],
-                          act: -> { toggle_way(way) })
+  # The line under the list that says how the arrow is reached: what it's showing and how to stop it, or that the
+  # picked line can show the way.
+  def way_hint(row)
+    return nil unless defined?(GuideArrow)
+    return _INTL("Showing the way to {1}: your registered-item button stops it.", GuideArrow.target.name) if GuideArrow.active?
+    _INTL("Your registered-item button shows the way here.") if row && row.way
   end
 
   def badge_view
     data = BadgeUnlocks.data
     return View.new(_INTL("Guide"), [], 0, 0, _INTL("The guide's lists are missing: install the pack again.")) unless data
-    rows = []
-    if defined?(GuideArrow) && GuideArrow.active?
-      rows << BadgeUnlocks::Row.new(text: _INTL("Stop showing the way"), detail: [GuideArrow.target.name],
-                                    act: -> { GuideArrow.stop })
-    end
-    rows += BadgeUnlocks.quest_rows
+    rows = BadgeUnlocks.quest_rows
     rows << BadgeUnlocks::Row.new(text: _INTL("Search"), detail: [_INTL("Find anything in the badges shown here")],
                                   open: -> { search_view })
     rows << BadgeUnlocks::Row.new(text: BadgeUnlocks.title(:current),
@@ -518,16 +478,7 @@ class Scene_BadgeUnlocks
   end
 
   # The list a line opens: its own (badges, categories, search), a shop's or floor's stock, or a move's details.
-  # A line with a way to show gets "Show the way" first in what it opens, or opens just that.
   def open(row)
-    view = opened_view(row)
-    return view unless row.way
-    view ||= View.new(row.text, [], 0, 0)
-    view.rows = [show_way_row(row.way)] + view.rows
-    view
-  end
-
-  def opened_view(row)
     return row.open.call if row.open
     return View.new(row.text, row.goods, 0, 0, _INTL("Nothing listed.")) if row.goods
     return move_view(row.move) if row.move
@@ -577,17 +528,18 @@ class Scene_BadgeUnlocks
       color = row.next ? GOLD : (row.done ? GREY : WHITE)
       fits = bitmap.text_size(row.text).width <= ROW_W
       (fits ? text : small) << [row.text, 20, fits ? y : y + 4, 0, color, SHADOW]   # long shop names: small font
-      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item || row.way
+      text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item
     end
     pbDrawTextPositions(bitmap, text)
     pbSetSmallFont(bitmap)
     small << [_INTL("More below"), Graphics.width / 2, MORE_Y, 2, GOLD, SHADOW] if view.top + LINES < view.rows.size
     row = view.rows[view.index]
     lines = row.detail.dup
-    lines << way_key if row.way && defined?(GuideArrow)
     if row.done && !row.detail.include?(_INTL("Already unlocked"))
       lines.unshift(row.goods ? _INTL("All unlocked") : _INTL("You have this"))
     end
+    hint = way_hint(row)
+    GuideArrow.active? ? lines.unshift(hint) : lines.push(hint) if hint   # stopping it is never cut off
     wrapped = lines.flat_map { |line| wrap(bitmap, line, Graphics.width - 40) }
     wrapped.first(DETAIL_LINES).each_with_index { |line, i| small << [line, 20, DETAIL_Y + i * 22, 0, WHITE, SHADOW] }
     pbDrawTextPositions(bitmap, small)
