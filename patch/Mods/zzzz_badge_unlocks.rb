@@ -368,7 +368,7 @@ class Scene_BadgeUnlocks
   GREY = Color.new(160, 160, 168)
   PICKED = Color.new(255, 255, 255, 48)
 
-  View = Struct.new(:title, :rows, :index, :top, :empty)
+  View = Struct.new(:title, :rows, :index, :top, :empty, :way)   # way: the opening line's, shown from any line in it
 
   def initialize(return_index = 0)
     @return_index = return_index
@@ -411,10 +411,10 @@ class Scene_BadgeUnlocks
       @views << opened
       refresh
     elsif Input.trigger?(Input::Y) && defined?(GuideArrow)   # the registered-item button, as the player has it bound
-      row = view.rows[view.index]
-      return unless GuideArrow.active? || (row && row.way)
+      way = picked_way(view)
+      return unless GuideArrow.active? || way
       pbPlayDecisionSE()
-      way_button(row)
+      way_button(way)
       refresh
     elsif Input.repeat?(Input::DOWN) && view.rows.size > 1
       move(view, 1)
@@ -427,19 +427,25 @@ class Scene_BadgeUnlocks
 
   # Stops the arrow, whatever line is picked, so it can be stopped the moment the Guide opens; otherwise shows the
   # way to the line's places.
-  def way_button(row)
+  def way_button(way)
     return GuideArrow.stop if GuideArrow.active?
-    way = row.way
     GuideArrow.start(way[:name], way[:spots], needle: way[:needle], item: way[:item], near: way[:near] || false,
                      done: way[:done])
   end
 
-  # The line under the list that says how the arrow is reached: what it's showing and how to stop it, or that the
-  # picked line can show the way.
-  def way_hint(row)
+  # The way the button shows from here: the picked line's own, else that of the line this list was opened from (a
+  # TM's details, a shop's stock, an item opened from that stock).
+  def picked_way(view)
+    row = view.rows[view.index]
+    (row && row.way) || view.way
+  end
+
+  # The first line under the list, so it's never cut off: what the arrow is showing and how to stop it, or that the
+  # button can show the way from here.
+  def way_hint(view)
     return nil unless defined?(GuideArrow)
     return _INTL("Showing the way to {1}: your registered-item button stops it.", GuideArrow.target.name) if GuideArrow.active?
-    _INTL("Your registered-item button shows the way here.") if row && row.way
+    _INTL("Your registered-item button shows the way here.") if picked_way(view)
   end
 
   def badge_view
@@ -479,6 +485,12 @@ class Scene_BadgeUnlocks
 
   # The list a line opens: its own (badges, categories, search), a shop's or floor's stock, or a move's details.
   def open(row)
+    view = opened_view(row)
+    view.way ||= row.way || @views&.last&.way if view   # an item in a shop's stock: still the shop
+    view
+  end
+
+  def opened_view(row)
     return row.open.call if row.open
     return View.new(row.text, row.goods, 0, 0, _INTL("Nothing listed.")) if row.goods
     return move_view(row.move) if row.move
@@ -518,7 +530,8 @@ class Scene_BadgeUnlocks
     text = []
     if view.rows.empty?
       text << [view.empty || "", Graphics.width / 2, Graphics.height / 2 - 16, 2, WHITE, SHADOW]
-      return pbDrawTextPositions(bitmap, text)
+      pbDrawTextPositions(bitmap, text)
+      return details(bitmap, [way_hint(view)].compact, [])
     end
     small = []
     view.rows[view.top, LINES].each_with_index do |row, i|
@@ -531,15 +544,17 @@ class Scene_BadgeUnlocks
       text << [">", Graphics.width - 20, y, 1, WHITE, SHADOW] if row.open || row.goods || row.move || row.item
     end
     pbDrawTextPositions(bitmap, text)
-    pbSetSmallFont(bitmap)
     small << [_INTL("More below"), Graphics.width / 2, MORE_Y, 2, GOLD, SHADOW] if view.top + LINES < view.rows.size
     row = view.rows[view.index]
     lines = row.detail.dup
     if row.done && !row.detail.include?(_INTL("Already unlocked"))
       lines.unshift(row.goods ? _INTL("All unlocked") : _INTL("You have this"))
     end
-    hint = way_hint(row)
-    GuideArrow.active? ? lines.unshift(hint) : lines.push(hint) if hint   # stopping it is never cut off
+    details(bitmap, [way_hint(view)].compact + lines, small)
+  end
+
+  def details(bitmap, lines, small)
+    pbSetSmallFont(bitmap)
     wrapped = lines.flat_map { |line| wrap(bitmap, line, Graphics.width - 40) }
     wrapped.first(DETAIL_LINES).each_with_index { |line, i| small << [line, 20, DETAIL_Y + i * 22, 0, WHITE, SHADOW] }
     pbDrawTextPositions(bitmap, small)

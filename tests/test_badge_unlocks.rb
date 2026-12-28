@@ -537,4 +537,29 @@ class BadgeUnlocksTest < Minitest::Test
     press(scene, Input::Y)   # stopped, and the badge line has nothing to show
     refute GuideArrow.active?
   end
+
+  # What a line opens shows that line's way from any of its own lines, the hint coming first however long the
+  # details run, so the button still works where the "Show the way" line used to be.
+  def test_the_button_shows_the_way_from_what_a_line_opens
+    tm = category(1, "TMs").first
+    tm.detail = ["A long line about where this TM is found that goes on and on " * 4]
+    scene = guide_scene(Scene_BadgeUnlocks.new.send(:badge_view))
+    details = scene.send(:open, tm)
+    scene.instance_variable_get(:@views) << details
+    details.index = 2
+    $drawn = []
+    scene.send(:refresh)
+    assert_equal "Your registered-item button shows the way here.",
+                 $drawn.find { |t| t[2] == Scene_BadgeUnlocks::DETAIL_Y }.first
+    press(scene, Input::Y)
+    assert_equal "TM57", GuideArrow.started.first
+    GuideArrow.stop
+    shop = category(1, "Shops").first
+    shop.way = { name: "Onyx Arcade", spots: [[38, 9]] }
+    scene = guide_scene(Scene_BadgeUnlocks.new.send(:badge_view))
+    stock = scene.send(:open, shop)
+    scene.instance_variable_get(:@views) << stock
+    item = scene.send(:open, stock.rows.first)
+    assert_equal shop.way, item.way   # an item opened from a shop's stock still leads to the shop
+  end
 end
