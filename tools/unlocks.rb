@@ -145,8 +145,9 @@ module Unlocks
       @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
     end
 
-    # The sums of money an event takes (Change Gold, decrease by a number), smallest first.
-    def fees(map, event) = @fees[[map, event]] || []
+    # What an event takes from the player, as [:money, sum] (Change Gold, decrease by a number) or [item, how many]
+    # (pbDeleteItem), from the pages that can run: a page with no conditions hides every page before it.
+    def costs(map, event) = @costs[[map, event]] || []
 
     private
 
@@ -182,7 +183,7 @@ module Unlocks
       @system = Marshal.load(File.binread(file('Data', 'System.rxdata')))
       @maps = {}
       @setters = []
-      @fees = {}
+      @costs = {}
       @infos.each_key do |id|
         path = file('Data', format('Map%03d.rxdata', id))
         next unless File.exist?(path)
@@ -190,11 +191,24 @@ module Unlocks
         @maps[id] = events.map { |eid, ev| [eid, scripts(ev), ev.x, ev.y] }
         events.each { |eid, ev| read_setters(id, eid, ev) }
         events.each do |eid, ev|
-          fees = (ev.pages || []).flat_map { |page| (page.list || []).select { |c| c.code == 125 } }
-                                 .filter_map { |c| c.parameters[2] if c.parameters[0] == 1 && c.parameters[1] == 0 }
-          @fees[[id, eid]] = fees.uniq.sort unless fees.empty?
+          found = costs_of(ev)
+          @costs[[id, eid]] = found unless found.empty?
         end
       end
+    end
+
+    def costs_of(event)
+      pages = event.pages || []
+      last = pages.rindex { |page| unconditional?(page.condition) } || 0
+      commands = pages.drop(last).flat_map { |page| page.list || [] }
+      money = commands.filter_map { |c| [:money, c.parameters[2]] if c.code == 125 && c.parameters[0] == 1 && c.parameters[1] == 0 }
+      code = commands.filter_map { |c| c.parameters[0].to_s if [355, 655].include?(c.code) }.join("\n")
+      items = code.scan(/pbDeleteItem\(\s*:(\w+)\s*(?:,\s*(\d+))?\)/).map { |key, n| [key.to_sym, (n || 1).to_i] }
+      (money + items).uniq.sort_by { |key, n| [key == :money ? 0 : 1, key.to_s, n] }
+    end
+
+    def unconditional?(c)
+      c.nil? || !(c.switch1_valid || c.switch2_valid || c.variable_valid || c.self_switch_valid)
     end
 
     # A page that moves a switch or variable on: turns a switch on (Control Switches), or sets a variable to a number or
@@ -956,6 +970,7 @@ module Unlocks
       ['Hidden Power checker', /pbHiddenPower\(/, "Tells a Pokémon's Hidden Power type"],
       ['Friendship checker', /=\s*poke\.happiness\b/, 'Tells how much a Pokémon likes you'],
       ['Groomer', /changeHappiness\("groom/, "Raises a Pokémon's friendship"],
+      ['Moveset recorder', /movesetRecorder\(|pbRestoreMovesetScreen\(/, "Saves a Pokémon's moves, to give it them back later"],
       ['Day Care', /pbDayCareDeposit\(/, 'Raises two Pokémon, and finds Eggs when they get on'],
       ['Incubator', /daycareEgg\s*=\s*1/, "Finds an Egg from the Day Care's pair at once and makes party Eggs ready to hatch"],
       ['Form changer', /(?:pbGetPokemon\(\d+\)|party\[[^\]]+\])\s*\n?.*?\.form\s*=(?!=)/m, "Changes the Pokémon's form"]
@@ -977,9 +992,9 @@ module Unlocks
       live_maps.each do |id, events|
         events.each do |eid, scripts|
           code = scripts.join("\n")
-          next if code.match?(QUEST)
           SERVICES.each do |name, runs, does|
             next unless code.match?(runs)
+            next @notes << "#{name} left out, as it also gives or battles: #{@game.map_name(id)} event #{eid}" if code.match?(QUEST)
             species = code.scan(/species\s*==\s*:(\w+)/).flatten.uniq.map(&:to_sym)
             next @notes << "form changer for no species: #{@game.map_name(id)} event #{eid}" if name == 'Form changer' && species.empty?
             where = service_place(id)
@@ -987,14 +1002,13 @@ module Unlocks
             next @notes << "#{name} on an unplaced map: #{@game.map_name(id)}" unless sec
             line = (found[[name, species, where]] ||= { sec: sec, does: does, costs: [], spots: [] })
             line[:spots] << [id, eid]
-            line[:costs] |= @game.fees(id, eid).map { |sum| [:money, sum] } +
-                            code.scan(/pbDeleteItem\(\s*:(\w+)\s*(?:,\s*(\d+))?\)/).map { |key, n| [key.to_sym, (n || 1).to_i] }
+            line[:costs] |= @game.costs(id, eid)
           end
         end
       end
       later.each_key { |name, where| @problems << "services.csv: no #{name} at #{where} in the game" unless found.keys.any? { |n, _, w| [n, w] == [name, where] } }
       found.each do |(name, species, where), line|
-        add(line[:sec][0], :service, name, where, line[:does], [species, line[:costs].sort_by { |k, n| [k == :money ? 0 : 1, k.to_s, n] }],
+        add(line[:sec][0], :service, name, where, line[:does], [species, line[:costs]],
             line[:sec][1], line[:spots])
       end
     end

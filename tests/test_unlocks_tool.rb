@@ -230,13 +230,15 @@ class UnlocksToolTest < Minitest::Test
       42 => ['Obsidia Daycare', 41, { 3 => ['pbDayCareDeposit(pbGet(1))'], 10 => ["$PokemonGlobal.daycareEgg=1"],
                                       11 => ["$PokemonGlobal.daycareEgg=1"] }],
       43 => ['Ametrine City', 0, { 20 => ROTOM, 21 => ROTOM }],
-      44 => ['Department Store Penthouse', 0, { 7 => ["poke=pbGetPokemon(1)\npoke.changeHappiness(\"groom3\")"] }]
+      44 => ['Department Store Penthouse', 0, { 7 => ["poke=pbGetPokemon(1)\npoke.changeHappiness(\"groom3\")"] }],
+      45 => ['Neo Reborn City', 0, {}], 46 => ['Nightclub', 45, {}],
+      47 => ['Nightclub Interior', 46, { 121 => ['pbChoosePokemon(1,3)', 'movesetRecorder(pbGetPokemon(1))'] }]
     }.freeze
-    FEES = { [41, 2] => [1500], [44, 7] => [5000] }.freeze
+    COSTS = { [41, 2] => [[:money, 1500]], [44, 7] => [[:money, 5000]], [40, 1] => [[:HEARTSCALE, 1], [:HEARTSCALE, 3]] }.freeze
     def maps; EVENTS.to_h { |id, (_, _, events)| [id, events.map { |eid, scripts| [eid, scripts, 1, 2] }] }; end
     def map_name(id); EVENTS[id][0]; end
     def names_up(id); id.zero? ? [] : [map_name(id)] + names_up(EVENTS[id][1]); end
-    def fees(map, event); FEES[[map, event]] || []; end
+    def costs(map, event); COSTS[[map, event]] || []; end
   end
 
   def test_services_are_read_from_what_their_events_run
@@ -250,9 +252,26 @@ class UnlocksToolTest < Minitest::Test
     assert_equal [[[], []], [[42, 3]]], lines[['Day Care', 'Obsidia Daycare']].drop(1)
     assert_equal [13, [[], []], [[42, 10], [42, 11]]], lines[['Incubator', 'Obsidia Daycare']]   # services.csv: donation
     assert_equal [11, [[:ROTOM], []], [[43, 20], [43, 21]]], lines[['Form changer', 'Ametrine City']]
-    assert_equal 6, lines.size   # no friendship checker (Su's is a quest), no form changer for no species
+    assert_equal [18, 'post-game'], [lines[['Moveset recorder', 'Nightclub Interior (renovated)']][0], b.entries.find { |e| e.key == 'Moveset recorder' }.after]
+    assert_equal 7, lines.size   # no friendship checker (Su's is a quest), no form changer for no species
     assert_includes b.notes, 'form changer for no species: Obsidia Ward event 4'
+    assert_includes b.notes, 'Friendship checker left out, as it also gives or battles: Obsidia Ward event 3'
     assert_empty b.problems
+  end
+
+  # What an event takes is read only from the pages that can run: the Psychologist's first page (1 Heart Scale, a
+  # random nature) sits under a page with no conditions (2 Heart Scales, the nature chosen), so it never runs.
+  def test_costs_come_from_the_pages_that_can_run
+    Unlocks::RxStubs.define
+    cond = ->(**valid) { Struct.new(:switch1_valid, :switch2_valid, :variable_valid, :self_switch_valid).new(*valid.values_at(:s1, :s2, :var, :self)) }
+    cmd = ->(code, *params) { Struct.new(:code, :parameters).new(code, params) }
+    page = ->(c, *list) { Struct.new(:condition, :list).new(c, list) }
+    take = ->(n) { cmd.(355, "$PokemonBag.pbDeleteItem(:HEARTSCALE#{",#{n}" if n > 1})") }
+    game = Unlocks::Game.allocate
+    shadowed = Struct.new(:pages).new([page.(cond.()), take.(1)].then { |c, t| [page.(c, t), page.(cond.(), take.(2))] })
+    assert_equal [[:HEARTSCALE, 2]], game.send(:costs_of, shadowed)
+    gated = Struct.new(:pages).new([page.(cond.(), cmd.(125, 1, 0, 2000)), page.(cond.(var: true), cmd.(125, 1, 0, 1400), cmd.(125, 1, 1, 18))])
+    assert_equal [[:money, 1400], [:money, 2000]], game.send(:costs_of, gated)   # a later page with conditions can run too; a sum held in a variable is no known cost
   end
 
   # A services.csv row the game no longer bears out fails the build, so a stale timing can't hide.
