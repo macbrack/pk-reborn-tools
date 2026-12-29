@@ -9,7 +9,8 @@
 # another giveaway, add its map id and items to GIVEAWAYS.
 #
 # The multiplier, or off, is a setting on the title screen (Reborn Tools Settings); without the
-# pack's core file it stays at 20x.
+# pack's core file it stays at 20x. A second setting, Candy Sell Value, keeps the free candies from
+# becoming free money: what a shop pays for an Exp. Candy can be divided by the multiplier, or be 0.
 
 module CandyMultiplier
   MULTIPLIER = 20 # the default
@@ -29,6 +30,17 @@ module CandyMultiplier
     return false if !$game_map
     items = GIVEAWAYS[$game_map.map_id]
     !items.nil? && items.include?(item)
+  end
+
+  # What a shop pays per Exp. Candy (before the game halves it) under the Candy Sell Value setting: the
+  # price as it is (Off), divided by the multiplier ('scaled', a candy is never worth less than 1), or 0.
+  def self.sell_price(item, price)
+    return price unless EXP_CANDIES.include?(item) && price.is_a?(Integer) && price > 0
+    case defined?(RebornSettings) ? RebornSettings.value(:candy_sell) : false
+    when 'zero' then 0
+    when 'scaled' then multiplier ? [price / multiplier, 1].max : price
+    else price
+    end
   end
 
   # The multiplied amount, cut to the room left in the bag (the game drops the rest of a stack
@@ -65,8 +77,20 @@ module CandyMultiplier
 end
 
 if defined?(RebornSettings)
+  RebornSettings.add(:candy_sell, "Candy Sell Value",
+                     "What shops pay for Exp. Candies. Scaled: the price divided by the Candy Multiplier. Zero: nothing.",
+                     values: [false, 'scaled', 'zero'], labels: [_INTL("Off"), _INTL("Scaled"), _INTL("Zero")], default: false)
   RebornSettings.add(:candy, "Candy Multiplier", "Exp. Candies from the Grand Hall's trainers and Sunkern.",
                      values: [false, *CandyMultiplier::CHOICES], default: CandyMultiplier::MULTIPLIER, off: 1,
                      labels: [_INTL("Off"), *CandyMultiplier::CHOICES.map { |n| "#{n}x" }])
 end
 CandyMultiplier.install
+
+# The shop's price list, which the sell screen, "can I sell this" and the payout all read. The selling screens only
+# exist with the pack's core, which also provides the hook.
+if defined?(RebornHook)
+  RebornHook.around('PokemonMartAdapter', :getPrice, :candy_sell) do |game, item, selling = false|
+    price = game.call(item, selling)
+    selling ? CandyMultiplier.sell_price(item, price) : price
+  end
+end
