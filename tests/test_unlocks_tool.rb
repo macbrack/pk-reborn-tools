@@ -216,6 +216,56 @@ class UnlocksToolTest < Minitest::Test
     assert_empty b.problems
   end
 
+  # A made-up game with people who serve a player's Pokémon, each known by the script it runs.
+  class ServiceGame < FakeGame
+    RELEARN = ['pbChoosePokemon(1,3,proc{|p| pbHasRelearnableMove?(p) },true)', 'pbRelearnMoveScreen(pbGetPokemon(1))',
+               '$PokemonBag.pbDeleteItem(:HEARTSCALE)', 'pbGetPokemon(1).activateRelearner()', '$PokemonBag.pbDeleteItem(:HEARTSCALE,3)'].freeze
+    ROTOM = ['pbChoosePokemon(1,2, proc {|poke| !poke.egg? and poke.species==:ROTOM })', "poke=pbGetPokemon(1)\npoke.form=1"].freeze
+    EVENTS = {
+      40 => ['Onyx Ward', 0, { 1 => RELEARN }],
+      41 => ['Obsidia Ward', 0, { 2 => ['pbChooseNonEggPokemon(1,2)', "poke=pbGetPokemon(1)\npoke.changeHappiness(\"groom\")"],
+                                  # Su checks friendship but hands over a Soothe Bell: a quest, not a service.
+                                  3 => ["poke=pbGetPokemon(1)\n$game_variables[57] = poke.happiness", 'Kernel.pbReceiveItem(:SOOTHEBELL)'],
+                                  4 => ["poke=pbGetPokemon(1)\npoke.form=2"] }],   # whose form? none named
+      42 => ['Obsidia Daycare', 41, { 3 => ['pbDayCareDeposit(pbGet(1))'], 10 => ["$PokemonGlobal.daycareEgg=1"],
+                                      11 => ["$PokemonGlobal.daycareEgg=1"] }],
+      43 => ['Ametrine City', 0, { 20 => ROTOM, 21 => ROTOM }],
+      44 => ['Department Store Penthouse', 0, { 7 => ["poke=pbGetPokemon(1)\npoke.changeHappiness(\"groom3\")"] }]
+    }.freeze
+    FEES = { [41, 2] => [1500], [44, 7] => [5000] }.freeze
+    def maps; EVENTS.to_h { |id, (_, _, events)| [id, events.map { |eid, scripts| [eid, scripts, 1, 2] }] }; end
+    def map_name(id); EVENTS[id][0]; end
+    def names_up(id); id.zero? ? [] : [map_name(id)] + names_up(EVENTS[id][1]); end
+    def fees(map, event); FEES[[map, event]] || []; end
+  end
+
+  def test_services_are_read_from_what_their_events_run
+    walk = Struct.new(:finds, :shops, :tutors).new([], [], [])
+    b = Unlocks::Builder.new(ServiceGame.new, walk)
+    b.send(:services)
+    lines = b.entries.to_h { |e| [[e.key, e.place], [e.badges, e.extra, e.spots]] }
+    assert_equal [[5, [[], [[:HEARTSCALE, 1], [:HEARTSCALE, 3]]], [[40, 1]]]], [lines[['Move Relearner', 'Onyx Ward']]]   # services.csv: locked house
+    assert_equal [[], [[:money, 1500]]], lines[['Groomer', 'Obsidia Ward']][1]
+    assert_equal [17, [[], [[:money, 5000]]], [[44, 7]]], lines[['Groomer', 'Department Store Penthouse']]   # its sticker
+    assert_equal [[[], []], [[42, 3]]], lines[['Day Care', 'Obsidia Daycare']].drop(1)
+    assert_equal [13, [[], []], [[42, 10], [42, 11]]], lines[['Incubator', 'Obsidia Daycare']]   # services.csv: donation
+    assert_equal [11, [[:ROTOM], []], [[43, 20], [43, 21]]], lines[['Form changer', 'Ametrine City']]
+    assert_equal 6, lines.size   # no friendship checker (Su's is a quest), no form changer for no species
+    assert_includes b.notes, 'form changer for no species: Obsidia Ward event 4'
+    assert_empty b.problems
+  end
+
+  # A services.csv row the game no longer bears out fails the build, so a stale timing can't hide.
+  class LostRelearnerGame < ServiceGame
+    def maps; super.reject { |id, _| id == 40 }; end
+  end
+
+  def test_a_service_timing_the_game_lacks_fails_the_build
+    b = Unlocks::Builder.new(LostRelearnerGame.new, Struct.new(:finds, :shops, :tutors).new([], [], []))
+    b.send(:services)
+    assert_equal ['services.csv: no Move Relearner at Onyx Ward in the game'], b.problems
+  end
+
   # A made-up game whose story moves on by switches and a variable, as Reborn's does.
   class StoryGame < FakeGame
     S = Unlocks::Game::Setter
