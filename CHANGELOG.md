@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.29.0 - 2026-12-29
+- New setting Candy Sell Value (Reborn Tools Settings): shops pay the normal price divided by the Candy Multiplier (Scaled) or nothing (Zero) for Exp. Candies, so free candies can't be sold for money. Off keeps the game's price.
+
 ## 1.28.0 - 2026-12-28
 - Guide: showing the way to a Department Store floor you haven't unlocked, or to something only sold there, now leads to the Membership Card if you need it, or else to the nearest sticker still to get, and the top line says the floor is quest locked. Once you have it, the arrow turns back to the floor.
 
