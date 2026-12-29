@@ -85,6 +85,9 @@ class BadgeUnlocksTest < Minitest::Test
         [1, :trade, "Greg", "Peridot Ward", nil, [[:BIBAREL], [:MUNNA], false], nil, [[59, 1]]],
         [1, :trade, "Shawn", "Nature Center", nil, [[:TAUROS], [[:TAUROS, 1], [:TAUROS, 2]], true], nil, [[294, 33]]],
         [1, :trade, "Howard", "Calcenon City", nil, [[], [[:ZORUA, 1]], false], nil, [[413, 47], [413, 49]]],
+        [1, :service, "Move Relearner", "Onyx Ward", "Teaches old moves", [[], [[:HEARTSCALE, 1], [:HEARTSCALE, 3]]], nil, [[116, 1]]],
+        [1, :service, "Groomer", "Central Obsidia Salon", "Raises friendship", [[], [[:money, 1500]]], "after Corey", [[82, 5]]],
+        [1, :service, "Form changer", "Glamazonia Salon", "Changes its form", [[:FURFROU, :KELDEO], []], nil, [[101, 8]]],
         [3, :item, :LEFTOVERS, "Neo Onyx Ward", nil, nil, nil],
         [2, :item, :FIRESTONE, "Onyx Arcade", "$2100", nil, nil],
         [18, :tm, :TM02, "Saphira's chest", nil, nil, nil],
@@ -103,7 +106,7 @@ class BadgeUnlocksTest < Minitest::Test
     $cache = Cache.new(
       { TM57: ItemData.new("TM57", { tm: :CHARGEBEAM }), TM02: ItemData.new("TM02", { tm: :DRAGONCLAW }),
         FIRESTONE: ItemData.new("Fire Stone", {}, "Makes certain species of Pokémon evolve.", 2100), LEFTOVERS: ItemData.new("Leftovers", {}),
-        REDORB: ItemData.new("Red Orb", {}) },
+        REDORB: ItemData.new("Red Orb", {}), HEARTSCALE: ItemData.new("Heart Scale", {}) },
       { CHARGEBEAM: MoveData.new("Charge Beam", :ELECTRIC, :special, 50, 90, 10, "May raise Sp. Atk."), DRAGONCLAW: MoveData.new("Dragon Claw"), SNORE: MoveData.new("Snore"),
         BIND: MoveData.new("Bind"), CUT: MoveData.new("Cut"), SURF: MoveData.new("Surf") })
     $PokemonBag = Bag.new([:TM57])
@@ -136,7 +139,8 @@ class BadgeUnlocksTest < Minitest::Test
   end
 
   def test_a_badge_lists_its_categories_in_order_with_what_the_player_has
-    assert_equal ["New areas", "Field moves", "Level cap", "TMs", "Move tutors", "Trades", "Items", "Shops", "Department Store",
+    assert_equal ["New areas", "Field moves", "Level cap", "TMs", "Move tutors", "Trades", "Services", "Items", "Shops",
+                  "Department Store",
                   "Mining spots"], BadgeUnlocks.categories(1).map(&:first)
     tm = category(1, "TMs").first
     assert_equal ["TM57 Charge Beam", ["Julia's gym"], true], [tm.text, tm.detail, tm.done]
@@ -220,7 +224,7 @@ class BadgeUnlocksTest < Minitest::Test
     categories = scene.send(:open, view.rows[4])
     assert_equal "1: Volt Badge (Julia)", categories.title
     assert_equal "TMs (1)", categories.rows[3].text
-    shops = scene.send(:open, categories.rows[7])
+    shops = scene.send(:open, categories.rows[8])   # after Services
     stock = scene.send(:open, shops.rows.first)
     assert_equal ["Onyx Arcade", 3], [stock.title, stock.rows.size]
     assert_equal "Fire Stone", scene.send(:open, stock.rows.first).title   # stock opens its item
@@ -338,6 +342,19 @@ class BadgeUnlocksTest < Minitest::Test
     assert_includes trades[1].detail, "Gives one of: Tauros (form 1), Tauros (form 2)"
     assert_equal ["Greg: Bibarel for Munna"], BadgeUnlocks.search("munna").map(&:text)
     assert_equal [[413, 47], [413, 49]], BadgeUnlocks.data[:entries].find { |e| e.key == "Howard" }.spots
+  end
+
+  # Services: what each does, what it costs (every way it can be paid for) and where; one only some species may use is
+  # named for them. The registered-item button leads to its events.
+  def test_services_say_what_they_do_and_cost
+    services = category(1, "Services")
+    assert_equal ["Move Relearner", "Groomer", "Form changer (Furfrou / Keldeo)"], services.map(&:text)
+    assert_equal ["Onyx Ward", "Teaches old moves", "Costs 1 Heart Scale or 3 Heart Scales"], services[0].detail
+    assert_equal ["Central Obsidia Salon", "Raises friendship", "Costs $1500", "Comes after Corey"], services[1].detail
+    assert_equal ["Glamazonia Salon", "Changes its form"], services[2].detail   # nothing it takes is known
+    assert_equal ["Move Relearner"], BadgeUnlocks.search("relearn").map(&:text)
+    assert_equal ["Form changer (Furfrou / Keldeo)"], BadgeUnlocks.search("keldeo").map(&:text)
+    assert_equal({ name: "Groomer", spots: [[82, 5]], needle: nil, item: nil }, services[1].way)
   end
 
   STORY = <<~RUBY

@@ -1,5 +1,5 @@
 # Guide: a Pokégear guide to what each badge opens up. Under each badge: the new areas, field moves, the level cap,
-# TMs, move tutors and their moves, in-game trades, items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
+# TMs, move tutors and their moves, in-game trades, services (Move Relearners, nature changers, the Day Care...), items worth knowing (evolution items, Mega Stones, Z-Crystals, held items, mints),
 # shops, Department Store floors and mining spots; "All current" puts together everything the badges the player has
 # open; a search covers all of it, and any move or item opens its details from the game's own data (AllGen's changes
 # included).
@@ -19,7 +19,7 @@ module BadgeUnlocks
                  [:STRENGTH, :BADGEFORSTRENGTH], [:SURF, :BADGEFORSURF], [:DIVE, :BADGEFORDIVE],
                  [:WATERFALL, :BADGEFORWATERFALL], [:FLY, :BADGEFORFLY], [:ROCKCLIMB, :BADGEFORROCKCLIMB]].freeze
   KINDS = [[:area, "New areas"], [:field, "Field moves"], [:cap, "Level cap"], [:tm, "TMs"], [:tutor, "Move tutors"],
-           [:trade, "Trades"], [:item, "Items"], [:shop, "Shops"], [:floor, "Department Store"], [:mining, "Mining spots"]].freeze
+           [:trade, "Trades"], [:service, "Services"], [:item, "Items"], [:shop, "Shops"], [:floor, "Department Store"], [:mining, "Mining spots"]].freeze
 
   # One line of a list. `detail` is shown below the list for the line picked; `goods` opens as a list of its own;
   # `done` marks what the player already has (a TM or item in the bag, a tutor move unlocked; a tutor when every move
@@ -259,6 +259,8 @@ module BadgeUnlocks
                 way: way(entry, getItemName(entry.key), needle: ":#{entry.key}", item: entry.key))
       when :trade
         trade_row(entry)
+      when :service
+        service_row(entry)
       when :shop
         Row.new(text: entry.key, detail: lines(entry), goods: goods(entry.extra), way: way(entry, entry.key))
       when :floor
@@ -321,6 +323,20 @@ module BadgeUnlocks
       Row.new(text: _INTL("{1}: {2} for {3}", entry.key, wanted, got), detail: detail,
               goods: given.size > 1 ? given.map { |name| Row.new(text: name, detail: []) } : nil,
               way: way(entry, entry.key, needle: "pbStartTrade"))
+    end
+
+    # "Move Relearner", or "Form changer (Rotom)" where only some species may use it; what it does, what it costs and
+    # where below.
+    def service_row(entry)
+      species, costs = entry.extra
+      name = species.empty? ? entry.key : _INTL("{1} ({2})", entry.key, species.map { |s| mon_name(s) }.join(" / "))
+      paid = costs.map do |key, count|
+        next "$#{count}" if key == :money
+        thing = item(key) ? getItemName(key) : key.to_s.capitalize
+        count == 1 ? "1 #{thing}" : "#{count} #{thing.end_with?('s') ? thing : "#{thing}s"}"
+      end
+      cost = paid.empty? ? nil : _INTL("Costs {1}", paid.join(_INTL(" or ")))
+      Row.new(text: name, detail: [entry.place, entry.note, cost, after_line(entry)].compact, way: way(entry, name))
     end
 
     def mon_name(species, form = 0)

@@ -145,6 +145,10 @@ module Unlocks
       @infos.select { |_, info| info.parent_id == id }.flat_map { |child, _| [map_name(child)] + names_under(child) }
     end
 
+    # What an event takes from the player, as [:money, sum] (Change Gold, decrease by a number) or [item, how many]
+    # (pbDeleteItem), from the pages that can run: a page with no conditions hides every page before it.
+    def costs(map, event) = @costs[[map, event]] || []
+
     private
 
     def by_name(hash)
@@ -179,13 +183,32 @@ module Unlocks
       @system = Marshal.load(File.binread(file('Data', 'System.rxdata')))
       @maps = {}
       @setters = []
+      @costs = {}
       @infos.each_key do |id|
         path = file('Data', format('Map%03d.rxdata', id))
         next unless File.exist?(path)
         events = Marshal.load(File.binread(path)).events || {}
         @maps[id] = events.map { |eid, ev| [eid, scripts(ev), ev.x, ev.y] }
         events.each { |eid, ev| read_setters(id, eid, ev) }
+        events.each do |eid, ev|
+          found = costs_of(ev)
+          @costs[[id, eid]] = found unless found.empty?
+        end
       end
+    end
+
+    def costs_of(event)
+      pages = event.pages || []
+      last = pages.rindex { |page| unconditional?(page.condition) } || 0
+      commands = pages.drop(last).flat_map { |page| page.list || [] }
+      money = commands.filter_map { |c| [:money, c.parameters[2]] if c.code == 125 && c.parameters[0] == 1 && c.parameters[1] == 0 }
+      code = commands.filter_map { |c| c.parameters[0].to_s if [355, 655].include?(c.code) }.join("\n")
+      items = code.scan(/pbDeleteItem\(\s*:(\w+)\s*(?:,\s*(\d+))?\)/).map { |key, n| [key.to_sym, (n || 1).to_i] }
+      (money + items).uniq.sort_by { |key, n| [key == :money ? 0 : 1, key.to_s, n] }
+    end
+
+    def unconditional?(c)
+      c.nil? || !(c.switch1_valid || c.switch2_valid || c.variable_valid || c.self_switch_valid)
     end
 
     # A page that moves a switch or variable on: turns a switch on (Control Switches), or sets a variable to a number or
@@ -389,6 +412,7 @@ module Unlocks
       tms
       tutors
       trades
+      services
       items
       shops
       floors
@@ -400,7 +424,7 @@ module Unlocks
       self
     end
 
-    KINDS = %i[area tm tutor trade item shop floor mining].freeze
+    KINDS = %i[area tm tutor trade service item shop floor mining].freeze
 
     private
 
@@ -932,6 +956,74 @@ module Unlocks
       found.each do |(trainer, wants, gives, egg), trade|
         add(trade[:sec][0], :trade, trainer, trade[:where], nil, [wants, gives, egg], trade[:sec][1], trade[:spots])
       end
+    end
+
+    # What people do for a player's Pokémon, each kind known by the script its events run (a Move Relearner calls
+    # pbRelearnMoveScreen): [name, what the events run, what it does]. An event that also hands something over or
+    # battles is a quest that checks a Pokémon (the salon's Su), not a service.
+    SERVICES = [
+      ['Move Relearner', /pbRelearnMoveScreen\(/, 'Teaches a Pokémon moves it could have learnt by now'],
+      ['Move Deleter', /pbDeleteMove\(/, 'Makes a Pokémon forget a move'],
+      ['Name Rater', /pbTextEntry\(.*nickname/m, 'Renames a Pokémon'],
+      ['Nature changer', /\.setNature\(/, "Changes a Pokémon's nature"],
+      ['Hidden Power changer', /HiddenPowerChanger\(/, "Changes a Pokémon's Hidden Power type"],
+      ['Hidden Power checker', /pbHiddenPower\(/, "Tells a Pokémon's Hidden Power type"],
+      ['Friendship checker', /=\s*poke\.happiness\b/, 'Tells how much a Pokémon likes you'],
+      ['Groomer', /changeHappiness\("groom/, "Raises a Pokémon's friendship"],
+      ['Moveset recorder', /movesetRecorder\(|pbRestoreMovesetScreen\(/, "Saves a Pokémon's moves, to give it them back later"],
+      ['Day Care', /pbDayCareDeposit\(/, 'Raises two Pokémon, and finds Eggs when they get on'],
+      ['Incubator', /daycareEgg\s*=\s*1/, "Finds an Egg from the Day Care's pair at once and makes party Eggs ready to hatch"],
+      ['Form changer', /(?:pbGetPokemon\(\d+\)|party\[[^\]]+\])\s*\n?.*?\.form\s*=(?!=)/m, "Changes the Pokémon's form"]
+    ].freeze
+    QUEST = /pbReceiveItem|pbTrainerBattle|pbAddPokemon|PokeBattle_Pokemon\.new/
+
+    # One line per service and place, with every event there that does it. A service only some species can use is
+    # named for them (form changers always are: Rotom's in Ametrine City); `extra` is [species, costs], a cost
+    # [:money, amount] or [item, how many], one per way the service is paid for. It shows under the badge its map
+    # opens with (a Department Store floor: its sticker's), or the one services.csv gives where the game opens it later
+    # (a locked house, a donation).
+    def services
+      later = Unlocks.rows('services.csv').to_h do |row|
+        sec = Unlocks.section(row['Before Gym'])
+        @problems << "services.csv: #{row['Service']} at #{row['Place']}: no section #{row['Before Gym']}" unless sec
+        [[row['Service'].strip, row['Place'].strip], sec]
+      end
+      found = {}
+      live_maps.each do |id, events|
+        events.each do |eid, scripts|
+          code = scripts.join("\n")
+          SERVICES.each do |name, runs, does|
+            next unless code.match?(runs)
+            next @notes << "#{name} left out, as it also gives or battles: #{@game.map_name(id)} event #{eid}" if code.match?(QUEST)
+            species = code.scan(/species\s*==\s*:(\w+)/).flatten.uniq.map(&:to_sym)
+            next @notes << "form changer for no species: #{@game.map_name(id)} event #{eid}" if name == 'Form changer' && species.empty?
+            where = service_place(id)
+            sec = later.fetch([name, where]) { service_section(id) }
+            next @notes << "#{name} on an unplaced map: #{@game.map_name(id)}" unless sec
+            line = (found[[name, species, where]] ||= { sec: sec, does: does, costs: [], spots: [] })
+            line[:spots] << [id, eid]
+            line[:costs] |= @game.costs(id, eid)
+          end
+        end
+      end
+      later.each_key { |name, where| @problems << "services.csv: no #{name} at #{where} in the game" unless found.keys.any? { |n, _, w| [n, w] == [name, where] } }
+      found.each do |(name, species, where), line|
+        add(line[:sec][0], :service, name, where, line[:does], [species, line[:costs]],
+            line[:sec][1], line[:spots])
+      end
+    end
+
+    # A service's place: the map as the lists spell it, with its floor where it has one (the Department Store
+    # Penthouse's groomer).
+    def service_place(id)
+      floor = @game.map_name(id)[FLOOR]
+      floor ? "#{map_label(id)} #{floor.strip}" : map_label(id)
+    end
+
+    def service_section(id)
+      floor = @game.map_name(id)[FLOOR]
+      store = floor && @game.names_up(id).any? { |n| n.start_with?('Department Store') }
+      (store && @sticker[Unlocks.norm(floor.strip)]) || map_section(id)
     end
 
     # Items worth knowing about: evolution items, Mega Stones and Z-Crystals, held items, plates, mints, fossils, key

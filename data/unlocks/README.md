@@ -59,4 +59,9 @@ Hand-kept fixes, each a row the tool can't work out:
   those already done (including a gift given once inside a branch, which leaves its page as it was); an invisible
   event used with the action button is marked so the arrow leads to its area only. `Note` adds a line. Left out on purpose: KanayaQuest (the Grand Hall's tiers), DexQuest (a Pokédex count),
   AggronQuest (nothing sets it), REMOVED Stickers, Legendary Tier Tracker, and small story side bits.
+- `services.csv`: a service (a Move Relearner, a groomer, a form changer...) the game opens later than its map: a
+  locked house, a donation, a house the story reaches after the map opens, a door that opens only post-game. The tool finds every service itself, by the
+  script its events run, with what it costs (the money and items its events take), and shows it when its map opens (a
+  Department Store floor: when its sticker does); a row here moves it to the badge given, and fails the build once the
+  game has no such service there.
 - `item_places.csv`: AllGen items whose guide location the tool can't place (quest rewards that only open post-game).
