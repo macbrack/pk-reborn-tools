@@ -1,6 +1,6 @@
 # Reborn Tools: guide for agents and developers
 
-The one guide for this repo; `CLAUDE.md` only imports it. README says what the mods do.
+The one guide for this repo; `CLAUDE.md` only imports it. README says what the mods do. `docs/roadmap.md` holds what's approved and next, and ideas awaiting MacLeod (craft:roadmap).
 
 MacLeod owns the project. Their standards are those in macbrack/rejuvenation-plus's AGENTS.md ("How to work here"):
 long-term solutions, reproduce bugs with a failing test, never break what works, docs in the same change, an
