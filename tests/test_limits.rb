@@ -145,6 +145,17 @@ class LimitsTest < Minitest::Test
     assert_equal false, RebornSettings.value(:candy_sell), "worth 2 allows every value"
   end
 
+  def test_candy_sell_value_is_reported_by_its_worth_and_off_as_off
+    assert_equal false, RebornSettings.reported(:candy_sell)
+    limit('candy_sell' => 1)
+    assert_equal 1, RebornSettings.reported(:candy_sell)
+    RebornSettings.set(:candy_sell, 'zero')
+    assert_equal 0, RebornSettings.reported(:candy_sell)
+    RebornSettings.set(:candy, 50)
+    assert_equal 50, RebornSettings.reported(:candy), "an amount is reported as it is"
+    assert_nil RebornSettings.reported(:nobody)
+  end
+
   def test_candy_sell_value_kept_off_pays_the_games_price
     RebornSettings.set(:candy_sell, 'zero')
     limit('candy_sell' => false)

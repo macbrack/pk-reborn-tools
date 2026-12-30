@@ -271,6 +271,14 @@ module RebornSettings
       setting && within(setting, own(tag))
     end
 
+    # The value in force as the draft connector reports it to the bot (watch.tools): a value with worths as its worth,
+    # off as false, since the report carries only on, off and numbers (Candy Sell Value: Scaled 1, Zero 0).
+    def reported(tag)
+      setting = @settings[tag]
+      v = setting && value(tag)
+      setting&.worths && v != false ? worth(setting, v) : v
+    end
+
     # The player's own choice, or the default: what the title screen shows and the file keeps.
     def own(tag)
       setting = @settings[tag]
