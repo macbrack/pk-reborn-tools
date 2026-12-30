@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.31.0 - 2026-12-30
+- Online Fix: online battles no longer lose turns or hang when two messages arrive together, end with a clear message when the server or the other player drops, and let you forfeit while waiting.
+- Online battles use the challenger's battle rules (Battle Mode, custom abilities, crits, Megas, Z-Moves, postgame surges) in both games, shown before the battle; yours come back afterwards.
+- Gender, PP Ups and Loaded Dice now match in both games, each turn checks that both games agree, and a different version or other mods is warned about before the battle. Both players need the pack.
+
 ## 1.30.0 - 2026-12-29
 - Guide: a **Services** list under each badge shows who can help your Pokémon there: the Move Relearners, the Move Deleter, the Name Raters, the nature and Hidden Power changers, the Hidden Power and friendship checkers, the groomers, the post-game moveset recorder, the Day Care, the Incubator and the form changers (Rotom, Furfrou, cosplay Pikachu, Deoxys, Zygarde), with what each does, what it costs and where. They're in All current and search too, and the registered-item button shows the way.
 
