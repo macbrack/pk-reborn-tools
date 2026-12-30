@@ -7,7 +7,8 @@ items, friendship, Item Move, Draft Boxes, Magnetic Lure, the Breeder, the Gun),
 itself, and settings a league's draft can limit.
 
 ## Now
-- Nothing approved is open.
+- **Online Fix** (MacLeod approved 2026-12-30, challenger's rules): online battles keep every server message, end
+  cleanly on a drop, use the challenger's battle rules in both games and check each turn that both agree.
 
 ## Next (approved, in order)
 - Nothing approved is waiting.
