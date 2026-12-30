@@ -14,7 +14,8 @@ independent check before delivery. Merge your own PR once CI is green and it pas
   `DraftLimits`) while its save is played: mods read `value`/`on?`, never the file; and `RebornTools`, the optional
   updater); each other file is one feature that a player can delete. A setting's name (its tag) is also how the
   draft bot's `/fairplay tools:` names it (poke-drafter's `datasets/reborn/dataset.yaml`, `signed_patches:
-  reborn-tools: settings:`): never rename one, and list a new one there.
+  reborn-tools: settings:`): never rename one, never change a setting's `worths` (the dataset's `levels` give the
+  same numbers), and list a new one there.
 - `tools/build.rb`: stamps the version and file list into the core; writes the zip and the update packages: the
   signed one the updater installs, and the unsigned one 1.0.x's updater reads (`tests/support/updater_1_0.rb`), which
   every release keeps publishing so those installs reach a signed version.
