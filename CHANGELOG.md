@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.32.0 - 2026-12-30
+- A league's draft can now require Candy Sell Value to be Scaled or Zero, or Zero alone, while you play the draft's save.
+
 ## 1.31.0 - 2026-12-30
 - Online Fix: online battles no longer lose turns or hang when two messages arrive together, end with a clear message when the server or the other player drops, and let you forfeit while waiting.
 - Online battles use the challenger's battle rules (Battle Mode, custom abilities, crits, Megas, Z-Moves, postgame surges) in both games, shown before the battle; yours come back afterwards.
