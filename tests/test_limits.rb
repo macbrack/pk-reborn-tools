@@ -133,6 +133,31 @@ class LimitsTest < Minitest::Test
     assert_equal ["Give", "Cancel"], scene.shown[0][1]
   end
 
+  def test_a_limit_on_candy_sell_value_requires_that_value_or_less
+    limit('candy_sell' => 1)
+    assert_equal 'scaled', RebornSettings.value(:candy_sell), "Off (worth 2) comes down to Scaled"
+    RebornSettings.set(:candy_sell, 'zero')
+    assert_equal 'zero', RebornSettings.value(:candy_sell), "Zero is within Scaled's limit"
+    RebornSettings.set(:candy_sell, false)
+    limit('candy_sell' => 0)
+    assert_equal 'zero', RebornSettings.value(:candy_sell)
+    limit('candy_sell' => 2)
+    assert_equal false, RebornSettings.value(:candy_sell), "worth 2 allows every value"
+  end
+
+  def test_candy_sell_value_kept_off_pays_the_games_price
+    RebornSettings.set(:candy_sell, 'zero')
+    limit('candy_sell' => false)
+    assert_equal false, RebornSettings.value(:candy_sell)
+  end
+
+  def test_the_settings_screen_says_which_candy_sell_value_the_draft_keeps
+    limit('candy_sell' => 1)
+    option = RebornSettings::Option.new(RebornSettings.list.find { |s| s.tag == :candy_sell })
+    assert_equal "Off", option.values[option.get]
+    assert_match(/Your draft keeps it at Scaled in its save\.\z/, option.description)
+  end
+
   def test_a_limit_the_setting_cannot_take_is_ignored
     limit('switch' => 3, 'candy' => 'lots', 'nobody' => false)
     assert RebornSettings.on?(:switch)

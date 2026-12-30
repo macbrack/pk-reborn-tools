@@ -79,7 +79,8 @@ end
 if defined?(RebornSettings)
   RebornSettings.add(:candy_sell, "Candy Sell Value",
                      "What shops pay for Exp. Candies. Scaled: the price divided by the Candy Multiplier. Zero: nothing.",
-                     values: [false, 'scaled', 'zero'], labels: [_INTL("Off"), _INTL("Scaled"), _INTL("Zero")], default: false)
+                     values: [false, 'scaled', 'zero'], labels: [_INTL("Off"), _INTL("Scaled"), _INTL("Zero")], default: false,
+                     worths: [2, 1, 0])   # what shops pay, most first: a draft that limits it to 1 requires Scaled or Zero
   RebornSettings.add(:candy, "Candy Multiplier", "Exp. Candies from the Grand Hall's trainers and Sunkern.",
                      values: [false, *CandyMultiplier::CHOICES], default: CandyMultiplier::MULTIPLIER, off: 1,
                      labels: [_INTL("Off"), *CandyMultiplier::CHOICES.map { |n| "#{n}x" }])

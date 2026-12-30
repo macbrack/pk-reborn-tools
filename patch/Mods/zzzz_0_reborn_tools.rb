@@ -240,18 +240,21 @@ end
 module RebornSettings
   FILE = 'reborn_tools_settings.txt'
   TITLE = 'Reborn Tools Settings'
-  # `off`: what an amount setting turned off is worth to a limit (the Candy Multiplier's 1x, the Power items' 32)
-  Setting = Struct.new(:tag, :name, :values, :labels, :default, :description, :off)
+  # `off`: what an amount setting turned off is worth to a limit (the Candy Multiplier's 1x, the Power items' 32).
+  # `worths`: for a setting whose values aren't amounts, what each is worth to a limit, in the order of `values`, so a
+  # limit's number is the most a value may be worth (Candy Sell Value: Off 2, Scaled 1, Zero 0, so a draft can require
+  # Scaled or Zero). The bot's dataset gives the same numbers (signed_patches: reborn-tools: settings: levels).
+  Setting = Struct.new(:tag, :name, :values, :labels, :default, :description, :off, :worths)
 
   @settings ||= {}   # tag => Setting, in load order; a mod loaded again replaces its own
   @chosen = nil      # tag name => the value the player chose, read from FILE when first asked
 
   class << self
     # `values` are what the mod reads back, `false` being off; `labels` are what the screen shows for them.
-    # `off`, for an amount: what off is worth (see Setting).
-    def add(tag, name, description, values: [false, true], labels: nil, default: true, off: 0)
+    # `off`, for an amount: what off is worth; `worths`, for other values: what each is worth (see Setting).
+    def add(tag, name, description, values: [false, true], labels: nil, default: true, off: 0, worths: nil)
       labels ||= values.map { |v| label(v) }
-      @settings[tag] = Setting.new(tag, name, values, labels, default, description, off)
+      @settings[tag] = Setting.new(tag, name, values, labels, default, description, off, worths)
     end
 
     def list
@@ -276,12 +279,13 @@ module RebornSettings
       setting.values.include?(v) ? v : setting.default
     end
 
-    # The draft's limit on this setting while its save is played: false (kept off), the most an amount may be, or nil.
+    # The draft's limit on this setting while its save is played: false (kept off), the most a value may be worth, or
+    # nil.
     def limit(tag)
       setting = @settings[tag]
       return nil if setting.nil?
       lim = RebornDraft.limits[tag.to_s]
-      lim == false || (lim.is_a?(Integer) && amount?(setting)) ? lim : nil
+      lim == false || (lim.is_a?(Integer) && numbered?(setting)) ? lim : nil
     end
 
     # The values a mod may offer the player now (the Power items' Bag menu): those within the limit.
@@ -359,12 +363,14 @@ module RebornSettings
       v == true ? _INTL("On") : v == false ? _INTL("Off") : v.to_s
     end
 
-    def amount?(setting)
-      setting.values.any? { |v| v.is_a?(Integer) }
+    # Whether a number can limit the setting: an amount, or values with worths.
+    def numbered?(setting)
+      setting.worths || setting.values.any? { |v| v.is_a?(Integer) }
     end
 
-    # What a value is worth to a limit: an amount's number, off's `off`.
+    # What a value is worth to a limit: its worth where the setting gives them, else an amount's number, off's `off`.
     def worth(setting, v)
+      return setting.worths[setting.values.index(v) || 0].to_i if setting.worths
       v == false ? setting.off.to_i : v.to_i
     end
 
