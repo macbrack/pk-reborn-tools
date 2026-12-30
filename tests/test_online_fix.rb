@@ -246,6 +246,25 @@ class OnlineFixTest < Minitest::Test
     end
   end
 
+  def test_a_stray_byte_is_dropped_not_raised
+    connected do |server|
+      server.write("<BAT new=5>\xff\n<ACTI>\n".b)
+      sleep 0.05
+      assert_equal ["<BAT new=5>\uFFFD", '<ACTI>'], read_all
+      assert $network.loggedin
+    end
+  end
+
+  def test_any_socket_failure_is_a_disconnect
+    connected do |server|
+      server.write("<ACTI>\n")
+      sleep 0.05
+      def ($network.socket).recv(*) = raise(Errno::EHOSTUNREACH)
+      assert_match(/\A<DSC reason=/, read_all(3).first)
+      refute $network.loggedin
+    end
+  end
+
   # What an unpatched game reads from a patched game's strings: the same fields at the same places.
   def test_trainer_strings_keep_the_games_fields
     connect = Connect.new
@@ -417,6 +436,19 @@ class OnlineFixTest < Minitest::Test
       assert_includes $network.sent, '<BAT dead>'
       assert_includes $said, 'Ann forfeited the match!'
     end
+  end
+
+  # The other player leaves while this game waits for their choices: once the battle is over, Back in the menus
+  # offers no forfeit.
+  def test_nothing_waits_for_choices_once_a_battle_ends
+    b = battle
+    def (b.instance_variable_get(:@scene)).pbGraphicsUpdate = OnlineFix.sending_choices('<BAT choices=a rseed=b special=-1,-1,-1>')
+    connected do |server|
+      server.write("<BAT new=1>\n")
+      sleep 0.05
+      assert_equal 1, b.pbStartBattle
+    end
+    refute OnlineFix.awaiting?
   end
 
   def test_the_seed_wait_ending_closes_the_battle_before_it_opens

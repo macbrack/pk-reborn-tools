@@ -300,10 +300,16 @@ module OnlineFix
     end
 
     def battle_started
-      @awaiting = false
-      @mine = nil
+      battle_ended
       @drifted = nil
       @drift_told = false
+    end
+
+    # However a battle ends (the game's own wait seeing the other player leave included), nothing waits for choices:
+    # Back in the menus afterwards must not offer to forfeit it.
+    def battle_ended
+      @awaiting = false
+      @mine = nil
     end
 
     private
@@ -353,7 +359,8 @@ RebornHook.around('Network', :listen, :online_fix) do |game|
     last = lines.pop
     @previous_chunk = last if last && last != ''
     lines.each do |line|
-      line.force_encoding(Encoding::UTF_8)
+      # A stray byte (a name typed in another encoding) would make every match below raise: drop it instead.
+      line.force_encoding(Encoding::UTF_8).scrub!
       next if line == '' || line =~ /<PNG>/
       log("IN " + mask(line))
       @loggedin = false if line =~ /\A<DSC/
@@ -362,7 +369,7 @@ RebornHook.around('Network', :listen, :online_fix) do |game|
     message = @reborn_queue.shift || ""
     OnlineFix.received_choices(Regexp.last_match(1)) if message =~ /<BAT choices=.* special=(.*)>/
     message
-  rescue Errno::ECONNRESET, Errno::ECONNABORTED, Errno::EPIPE, Errno::ETIMEDOUT, IOError, EOFError => e
+  rescue SystemCallError, SocketError, IOError, EOFError => e   # every way a socket fails: the connection is gone
     @loggedin = false
     @socket.close rescue nil
     File.write(RTP.getSaveFolder + '/network.log', "#{e.class}\n#{e.message}\n", mode: 'a+') rescue nil
@@ -459,6 +466,8 @@ RebornHook.around('PokeBattle_OnlineBattle', :pbStartBattle, :online_fix) do |ga
     pbDisplay(e.message) unless e.message.empty?
     pbEndOfBattle
     @decision
+  ensure
+    OnlineFix.battle_ended
   end
 end
 
