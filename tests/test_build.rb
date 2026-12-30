@@ -15,7 +15,7 @@ class BuildTest < Minitest::Test
                   'patch/Mods/zzzz_draft_boxes.rb', 'patch/Mods/zzzz_friendship_display.rb', 'patch/Mods/zzzz_guide_arrow.rb',
                   'patch/Mods/zzzz_gun.rb',
                   'patch/Mods/zzzz_incubator_utilities.rb', 'patch/Mods/zzzz_item_move.rb', 'patch/Mods/zzzz_magnetic_lure.rb',
-                  'patch/Mods/zzzz_pokegear_healer.rb', 'patch/Mods/zzzz_power_items.rb'], Build.files
+                  'patch/Mods/zzzz_online_fix.rb', 'patch/Mods/zzzz_pokegear_healer.rb', 'patch/Mods/zzzz_power_items.rb'], Build.files
   end
 
   def test_the_core_loads_before_the_mods_that_need_it
